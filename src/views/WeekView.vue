@@ -1,0 +1,157 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { mySettings, partnerView, state } from '../store'
+import { commonFree, coursesOn, dateOf, describeWeeks, maxWeek, weekOf, WEEKDAY_NAMES } from '../lib/schedule'
+import type { Course } from '../lib/types'
+
+const ROW = 54
+const settings = mySettings
+const current = computed(() => weekOf(settings.value.termStart, new Date()))
+const week = ref(Math.max(1, current.value))
+const mode = ref<'me' | 'ta' | 'both'>(partnerView.value ? 'both' : 'me')
+const detail = ref<{ c: Course; who: string } | null>(null)
+
+const periods = computed(() => settings.value.periods)
+const total = computed(() => Math.max(maxWeek(state.myCourses), maxWeek(partnerView.value?.courses ?? [])))
+const taCourses = computed(() => partnerView.value?.courses ?? [])
+
+const showWeekend = computed(() => {
+  const all = [...state.myCourses, ...(mode.value !== 'me' ? taCourses.value : [])]
+  return all.some((c) => c.weekday >= 6 && c.weeks.includes(week.value))
+})
+const days = computed(() => (showWeekend.value ? [1, 2, 3, 4, 5, 6, 7] : [1, 2, 3, 4, 5]))
+
+function dateLabel(d: number) {
+  const dt = dateOf(settings.value.termStart, week.value, d)
+  return `${dt.getMonth() + 1}/${dt.getDate()}`
+}
+const todayWd = computed(() => (week.value === current.value ? ((new Date().getDay() + 6) % 7) + 1 : 0))
+
+interface Block { c: Course; side: 'me' | 'ta'; style: Record<string, string> }
+
+function blocks(day: number): Block[] {
+  const out: Block[] = []
+  const half = mode.value === 'both'
+  const add = (list: Course[], side: 'me' | 'ta') => {
+    for (const c of coursesOn(list, week.value, day)) {
+      out.push({
+        c, side,
+        style: {
+          top: `${(c.start - 1) * ROW + 2}px`,
+          height: `${(c.end - c.start + 1) * ROW - 4}px`,
+          left: half && side === 'ta' ? '50%' : '2px',
+          width: half ? 'calc(50% - 3px)' : 'calc(100% - 4px)',
+          background: half ? (side === 'me' ? 'var(--c1)' : 'var(--partner)') : c.color || 'var(--c1)',
+        },
+      })
+    }
+  }
+  if (mode.value !== 'ta') add(state.myCourses, 'me')
+  if (mode.value !== 'me') add(taCourses.value, 'ta')
+  return out
+}
+
+function freeBlocks(day: number) {
+  if (mode.value !== 'both' || !partnerView.value) return []
+  return commonFree(state.myCourses, taCourses.value, week.value, day, periods.value.length).map((b) => ({
+    top: `${(b.start - 1) * ROW}px`,
+    height: `${(b.end - b.start + 1) * ROW}px`,
+  }))
+}
+
+function open(b: Block) {
+  detail.value = { c: b.c, who: b.side === 'me' ? state.me.nickname || '我' : partnerView.value?.profile.nickname || 'TA' }
+}
+</script>
+
+<template>
+  <div class="page wk">
+    <div class="top row between">
+      <div class="row">
+        <button class="btn ghost small" :disabled="week <= 1" @click="week--">‹</button>
+        <div class="wk-title" @click="week = Math.max(1, current)">
+          第 {{ week }} 周
+          <small v-if="week !== current" class="muted">（点回本周）</small>
+          <small v-else class="muted">本周</small>
+        </div>
+        <button class="btn ghost small" :disabled="week >= total" @click="week++">›</button>
+      </div>
+      <div class="seg">
+        <button :class="{ on: mode === 'me' }" @click="mode = 'me'">我</button>
+        <button :class="{ on: mode === 'ta' }" :disabled="!partnerView" @click="mode = 'ta'">TA</button>
+        <button :class="{ on: mode === 'both' }" :disabled="!partnerView" @click="mode = 'both'">合并</button>
+      </div>
+    </div>
+    <div v-if="mode === 'both'" class="legend muted">
+      <span><i style="background: var(--c1)"></i>{{ state.me.nickname || '我' }}</span>
+      <span><i style="background: var(--partner)"></i>{{ partnerView?.profile.nickname || 'TA' }}</span>
+      <span><i class="free"></i>共同空闲</span>
+    </div>
+
+    <div class="grid">
+      <div class="head">
+        <div class="tcol"></div>
+        <div v-for="d in days" :key="d" class="dh" :class="{ today: d === todayWd }">
+          <div>{{ WEEKDAY_NAMES[d - 1] }}</div>
+          <small>{{ dateLabel(d) }}</small>
+        </div>
+      </div>
+      <div class="body">
+        <div class="tcol">
+          <div v-for="(p, i) in periods" :key="i" class="tc" :style="{ height: ROW + 'px' }">
+            <b>{{ i + 1 }}</b>
+            <small>{{ p.start }}</small>
+          </div>
+        </div>
+        <div v-for="d in days" :key="d" class="day" :class="{ today: d === todayWd }" :style="{ height: periods.length * ROW + 'px' }">
+          <div v-for="(f, i) in freeBlocks(d)" :key="'f' + i" class="free-bg" :style="f"></div>
+          <div v-for="b in blocks(d)" :key="b.side + b.c.id" class="blk" :style="b.style" @click="open(b)">
+            <div class="bn">{{ b.c.name }}</div>
+            <div class="br">{{ b.c.room }}</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="detail" class="sheet-mask" @click.self="detail = null">
+      <div class="sheet">
+        <div class="muted">{{ detail.who }} 的课</div>
+        <h2 style="margin: 4px 0 12px">{{ detail.c.name }}</h2>
+        <div class="card">
+          <div>🕐 {{ WEEKDAY_NAMES[detail.c.weekday - 1] }} 第 {{ detail.c.start }}-{{ detail.c.end }} 节
+            （{{ periods[detail.c.start - 1]?.start }} - {{ periods[detail.c.end - 1]?.end }}）</div>
+          <div style="margin-top: 6px">📍 {{ detail.c.room || '未填写教室' }}</div>
+          <div style="margin-top: 6px">👩‍🏫 {{ detail.c.teacher || '未填写老师' }}</div>
+          <div style="margin-top: 6px">🗓️ {{ describeWeeks(detail.c.weeks) }}</div>
+        </div>
+        <button class="btn block ghost" @click="detail = null">关闭</button>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.wk { padding-left: 6px; padding-right: 6px; }
+.top { padding: 0 6px 8px; flex-wrap: wrap; gap: 8px; }
+.wk-title { font-weight: 700; font-size: 17px; min-width: 70px; text-align: center; }
+.wk-title small { display: block; font-size: 11px; font-weight: 400; }
+.legend { display: flex; gap: 12px; padding: 0 8px 8px; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; }
+.legend i.free { background: repeating-linear-gradient(45deg, var(--soft), var(--soft) 3px, #fff 3px, #fff 6px); border: 1px solid var(--c1); }
+.grid { background: var(--card); border-radius: 14px; overflow: hidden; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04); }
+.head, .body { display: flex; }
+.head { border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--card); z-index: 2; }
+.tcol { width: 34px; flex: none; }
+.dh { flex: 1; text-align: center; padding: 6px 0; font-size: 12px; }
+.dh small { color: var(--muted); font-size: 10px; }
+.dh.today { color: var(--c2); font-weight: 700; }
+.tc { display: flex; flex-direction: column; align-items: center; justify-content: center; border-bottom: 1px dashed var(--line); font-size: 11px; }
+.tc small { font-size: 9px; color: var(--muted); }
+.day { flex: 1; position: relative; border-left: 1px solid var(--line); min-width: 0;
+  background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 53px, var(--line) 53px, var(--line) 54px); }
+.day.today { background-color: color-mix(in srgb, var(--soft) 55%, transparent); }
+.free-bg { position: absolute; left: 0; right: 0; background: repeating-linear-gradient(45deg, var(--soft), var(--soft) 5px, transparent 5px, transparent 10px); border-left: 2px solid var(--c1); opacity: 0.9; }
+.blk { position: absolute; border-radius: 7px; padding: 3px 4px; color: #fff; overflow: hidden; font-size: 11px; line-height: 1.25; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12); }
+.bn { font-weight: 700; word-break: break-all; }
+.br { opacity: 0.92; font-size: 10px; word-break: break-all; margin-top: 2px; }
+</style>

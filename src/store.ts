@@ -1,0 +1,375 @@
+import { reactive, computed } from 'vue'
+import { createClient, type SupabaseClient, type RealtimeChannel } from '@supabase/supabase-js'
+import type { Course, Couple, Period, Profile, ScheduleSettings } from './lib/types'
+import { NUIST_DEFAULT_PERIODS, colorFor, termStartFromCurrentWeek, uid } from './lib/schedule'
+import { demoCourses, demoPartnerCourses } from './lib/demo'
+
+const CACHE_KEY = 'ct.cache.v1'
+const CONFIG_KEY = 'ct.supabase'
+
+interface CloudConfig {
+  url: string
+  key: string
+}
+
+export interface AppState {
+  ready: boolean
+  mode: 'cloud' | 'local'
+  syncing: boolean
+  error: string
+  me: Profile
+  partner: Profile | null
+  couple: Couple | null
+  myCourses: Course[]
+  partnerCourses: Course[]
+  /** 本地专用偏好 */
+  prefs: { notifyEnd: boolean; notifyStart: boolean; startAhead: number; demo: boolean; anniversary: string | null }
+}
+
+function defaultProfile(): Profile {
+  return {
+    id: 'local',
+    nickname: '我',
+    avatar: '🐰',
+    theme: 'pink',
+    coupleId: null,
+    termStart: termStartFromCurrentWeek(13),
+    periods: NUIST_DEFAULT_PERIODS,
+  }
+}
+
+export const state = reactive<AppState>({
+  ready: false,
+  mode: 'local',
+  syncing: false,
+  error: '',
+  me: defaultProfile(),
+  partner: null,
+  couple: null,
+  myCourses: [],
+  partnerCourses: [],
+  prefs: { notifyEnd: true, notifyStart: true, startAhead: 10, demo: true, anniversary: null },
+})
+
+let sb: SupabaseClient | null = null
+let channel: RealtimeChannel | null = null
+let reloadTimer: ReturnType<typeof setTimeout> | undefined
+const listeners = new Set<() => void>()
+
+export function onDataChanged(fn: () => void) {
+  listeners.add(fn)
+  return () => listeners.delete(fn)
+}
+
+function emit() {
+  saveCache()
+  listeners.forEach((f) => f())
+}
+
+// ---------- 计算属性 ----------
+export const mySettings = computed<ScheduleSettings>(() => ({
+  termStart: state.me.termStart || termStartFromCurrentWeek(1),
+  periods: state.me.periods?.length ? state.me.periods : NUIST_DEFAULT_PERIODS,
+}))
+
+export const partnerSettings = computed<ScheduleSettings>(() => ({
+  termStart: state.partner?.termStart || mySettings.value.termStart,
+  periods: state.partner?.periods?.length ? state.partner.periods : mySettings.value.periods,
+}))
+
+export const isDemoPartner = computed(() => state.mode === 'local' && state.prefs.demo && !state.partner?.coupleId)
+
+/** 展示用的另一半（未配对时在演示模式下给一个示例） */
+export const partnerView = computed<{ profile: Profile; courses: Course[] } | null>(() => {
+  if (state.partner) return { profile: state.partner, courses: state.partnerCourses }
+  if (isDemoPartner.value) {
+    return {
+      profile: { ...defaultProfile(), id: 'demo', nickname: 'TA（示例）', avatar: '🐻' },
+      courses: demoPartnerCourses(),
+    }
+  }
+  return null
+})
+
+// ---------- 缓存 ----------
+function saveCache() {
+  const { me, partner, couple, myCourses, partnerCourses, prefs } = state
+  localStorage.setItem(CACHE_KEY, JSON.stringify({ me, partner, couple, myCourses, partnerCourses, prefs }))
+}
+
+function loadCache() {
+  try {
+    const raw = localStorage.getItem(CACHE_KEY)
+    if (!raw) return false
+    const c = JSON.parse(raw)
+    Object.assign(state, {
+      me: { ...defaultProfile(), ...c.me },
+      partner: c.partner ?? null,
+      couple: c.couple ?? null,
+      myCourses: c.myCourses ?? [],
+      partnerCourses: c.partnerCourses ?? [],
+      prefs: { ...state.prefs, ...c.prefs },
+    })
+    return true
+  } catch {
+    return false
+  }
+}
+
+export function getCloudConfig(): CloudConfig | null {
+  const url = import.meta.env.VITE_SUPABASE_URL as string | undefined
+  const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
+  if (url && key) return { url, key }
+  try {
+    const c = JSON.parse(localStorage.getItem(CONFIG_KEY) || 'null')
+    if (c?.url && c?.key) return c
+  } catch {
+    /* ignore */
+  }
+  return null
+}
+
+export function setCloudConfig(cfg: CloudConfig | null) {
+  if (cfg) localStorage.setItem(CONFIG_KEY, JSON.stringify(cfg))
+  else localStorage.removeItem(CONFIG_KEY)
+}
+
+// ---------- 行映射 ----------
+type Row = Record<string, any>
+
+function rowToProfile(r: Row): Profile {
+  return {
+    id: r.id,
+    nickname: r.nickname || '',
+    avatar: r.avatar || '',
+    theme: r.theme || 'pink',
+    coupleId: r.couple_id ?? null,
+    termStart: r.term_start ?? null,
+    periods: r.periods ?? null,
+  }
+}
+
+function rowToCourse(r: Row): Course {
+  return {
+    id: r.id,
+    name: r.name,
+    teacher: r.teacher || '',
+    room: r.room || '',
+    weekday: r.weekday,
+    start: r.start_section,
+    end: r.end_section,
+    weeks: r.weeks || [],
+    color: r.color || colorFor(r.name),
+  }
+}
+
+function courseToRow(c: Course, owner: string): Row {
+  return {
+    id: c.id,
+    owner_id: owner,
+    name: c.name,
+    teacher: c.teacher,
+    room: c.room,
+    weekday: c.weekday,
+    start_section: c.start,
+    end_section: c.end,
+    weeks: c.weeks,
+    color: c.color ?? null,
+  }
+}
+
+function fail(e: unknown): never {
+  const msg = (e as { message?: string })?.message || String(e)
+  state.error = msg
+  throw new Error(msg)
+}
+
+// ---------- 初始化 ----------
+export async function init() {
+  loadCache()
+  const cfg = getCloudConfig()
+  if (!cfg) {
+    state.mode = 'local'
+    if (!state.myCourses.length && state.prefs.demo) state.myCourses = demoCourses()
+    state.ready = true
+    emit()
+    return
+  }
+  state.mode = 'cloud'
+  state.ready = true
+  try {
+    sb = createClient(cfg.url, cfg.key, { auth: { persistSession: true, autoRefreshToken: true } })
+    const { data } = await sb.auth.getSession()
+    let userId = data.session?.user.id
+    if (!userId) {
+      const r = await sb.auth.signInAnonymously()
+      if (r.error) fail(r.error)
+      userId = r.data.user!.id
+    }
+    // 确保 profile 存在（首次登录时把本地设置带上去）
+    const { data: existing } = await sb.from('profiles').select('id').eq('id', userId).maybeSingle()
+    if (!existing) {
+      const local = state.me
+      const ins = await sb.from('profiles').insert({
+        id: userId,
+        nickname: local.nickname === '我' ? '' : local.nickname,
+        avatar: local.avatar,
+        theme: local.theme,
+        term_start: local.termStart,
+        periods: local.periods,
+      })
+      if (ins.error) fail(ins.error)
+      // 本地已有的课（非演示）上传
+      if (state.myCourses.length && !state.prefs.demo) {
+        await sb.from('courses').insert(state.myCourses.map((c) => courseToRow({ ...c, id: uid() }, userId!)))
+      }
+    }
+    await reload()
+    subscribe()
+  } catch (e) {
+    state.error = '云端连接失败：' + ((e as Error).message || e) + '（已使用本地缓存）'
+  }
+}
+
+export async function reload() {
+  if (!sb) return
+  state.syncing = true
+  try {
+    const { data: u } = await sb.auth.getUser()
+    const me = u.user?.id
+    if (!me) return
+    const p = await sb.from('profiles').select('*').eq('id', me).single()
+    if (p.error) fail(p.error)
+    state.me = rowToProfile(p.data)
+    const mc = await sb.from('courses').select('*').eq('owner_id', me)
+    if (mc.error) fail(mc.error)
+    state.myCourses = mc.data.map(rowToCourse)
+
+    if (state.me.coupleId) {
+      const [c, pp] = await Promise.all([
+        sb.from('couples').select('*').eq('id', state.me.coupleId).maybeSingle(),
+        sb.from('profiles').select('*').eq('couple_id', state.me.coupleId).neq('id', me).maybeSingle(),
+      ])
+      state.couple = c.data ? { id: c.data.id, code: c.data.code, anniversary: c.data.anniversary } : null
+      state.partner = pp.data ? rowToProfile(pp.data) : null
+      if (state.partner) {
+        const pc = await sb.from('courses').select('*').eq('owner_id', state.partner.id)
+        state.partnerCourses = (pc.data || []).map(rowToCourse)
+      } else state.partnerCourses = []
+    } else {
+      state.couple = null
+      state.partner = null
+      state.partnerCourses = []
+    }
+    state.error = ''
+    emit()
+  } finally {
+    state.syncing = false
+  }
+}
+
+function scheduleReload() {
+  clearTimeout(reloadTimer)
+  reloadTimer = setTimeout(() => reload().catch(() => {}), 400)
+}
+
+function subscribe() {
+  if (!sb) return
+  channel?.unsubscribe()
+  channel = sb
+    .channel('ct-sync')
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'courses' }, scheduleReload)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, scheduleReload)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'couples' }, scheduleReload)
+    .subscribe()
+}
+
+// ---------- 修改操作 ----------
+export async function updateProfile(patch: Partial<Pick<Profile, 'nickname' | 'avatar' | 'theme' | 'termStart' | 'periods'>>) {
+  Object.assign(state.me, patch)
+  emit()
+  if (!sb) return
+  const row: Row = { updated_at: new Date().toISOString() }
+  if ('nickname' in patch) row.nickname = patch.nickname
+  if ('avatar' in patch) row.avatar = patch.avatar
+  if ('theme' in patch) row.theme = patch.theme
+  if ('termStart' in patch) row.term_start = patch.termStart
+  if ('periods' in patch) row.periods = patch.periods
+  const r = await sb.from('profiles').update(row).eq('id', state.me.id)
+  if (r.error) fail(r.error)
+}
+
+export async function replaceMyCourses(list: Course[]) {
+  state.prefs.demo = false
+  state.myCourses = list.map((c) => ({ ...c, id: uid(), color: c.color || colorFor(c.name) }))
+  emit()
+  if (!sb) return
+  const del = await sb.from('courses').delete().eq('owner_id', state.me.id)
+  if (del.error) fail(del.error)
+  if (state.myCourses.length) {
+    const ins = await sb.from('courses').insert(state.myCourses.map((c) => courseToRow(c, state.me.id)))
+    if (ins.error) fail(ins.error)
+  }
+}
+
+export async function saveCourse(c: Course) {
+  state.prefs.demo = false
+  const i = state.myCourses.findIndex((x) => x.id === c.id)
+  if (i >= 0) state.myCourses.splice(i, 1, c)
+  else state.myCourses.push(c)
+  emit()
+  if (!sb) return
+  const r = await sb.from('courses').upsert(courseToRow(c, state.me.id))
+  if (r.error) fail(r.error)
+}
+
+export async function deleteCourse(id: string) {
+  state.myCourses = state.myCourses.filter((c) => c.id !== id)
+  emit()
+  if (!sb) return
+  const r = await sb.from('courses').delete().eq('id', id)
+  if (r.error) fail(r.error)
+}
+
+function needCloud(): SupabaseClient {
+  if (!sb) throw new Error('需要先在「我的 → 云同步」里填写 Supabase 配置')
+  return sb
+}
+
+export async function createCouple(): Promise<string> {
+  const r = await needCloud().rpc('create_couple')
+  if (r.error) fail(r.error)
+  await reload()
+  return r.data as string
+}
+
+export async function joinCouple(code: string) {
+  const r = await needCloud().rpc('join_couple', { p_code: code })
+  if (r.error) fail(r.error)
+  await reload()
+}
+
+export async function leaveCouple() {
+  const r = await needCloud().rpc('leave_couple')
+  if (r.error) fail(r.error)
+  await reload()
+}
+
+export async function setAnniversary(date: string | null) {
+  if (state.couple) state.couple.anniversary = date
+  state.prefs.anniversary = date
+  emit()
+  if (!sb || !state.couple) return
+  const r = await sb.from('couples').update({ anniversary: date }).eq('id', state.couple.id)
+  if (r.error) fail(r.error)
+}
+
+export const anniversary = computed<string | null>(() => state.couple?.anniversary ?? state.prefs.anniversary ?? null)
+
+export function savePrefs() {
+  emit()
+}
+
+export function periodsOrDefault(p: Period[] | null | undefined) {
+  return p?.length ? p : NUIST_DEFAULT_PERIODS
+}
