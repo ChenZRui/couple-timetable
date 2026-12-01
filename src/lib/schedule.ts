@@ -1,21 +1,19 @@
 import type { Course, NowStatus, Period, ScheduleSettings } from './types'
 
 /**
- * 南信大默认作息（网络资料 + 推算，可能不准，App 内可修改）
- * 1-5 上午，6-8 下午，9-11 晚上
+ * 南信大默认作息（1-4 上午，5-8 下午，9-10 晚上，App 内可修改）
  */
 export const NUIST_DEFAULT_PERIODS: Period[] = [
   { start: '08:00', end: '08:45' },
-  { start: '08:50', end: '09:35' },
-  { start: '09:50', end: '10:35' },
-  { start: '10:45', end: '11:30' },
-  { start: '11:35', end: '12:20' },
-  { start: '14:00', end: '14:45' },
-  { start: '14:55', end: '15:40' },
-  { start: '15:50', end: '16:35' },
-  { start: '18:30', end: '19:15' },
-  { start: '19:25', end: '20:10' },
-  { start: '20:20', end: '21:05' },
+  { start: '08:55', end: '09:40' },
+  { start: '10:10', end: '10:55' },
+  { start: '11:05', end: '11:50' },
+  { start: '13:45', end: '14:30' },
+  { start: '14:40', end: '15:25' },
+  { start: '15:55', end: '16:40' },
+  { start: '16:50', end: '17:35' },
+  { start: '18:45', end: '19:30' },
+  { start: '19:40', end: '20:25' },
 ]
 
 export const WEEKDAY_NAMES = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']

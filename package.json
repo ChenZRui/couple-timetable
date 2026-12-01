@@ -7,7 +7,7 @@
     "dev": "vite --host",
     "build": "vue-tsc --noEmit && vite build",
     "preview": "vite preview --host",
-    "test": "vitest run",
+    "test": "vitest run tests",
     "cap:sync": "npm run build && npx cap sync android"
   },
   "dependencies": {

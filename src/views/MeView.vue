@@ -46,10 +46,15 @@ function applyTermStart(e: Event) {
     curWeek.value = Math.max(1, weekOf(v, new Date()))
   }
 }
+function openPeriods() {
+  periods.value = mySettings.value.periods.map((p) => ({ ...p }))
+  periodsOpen.value = true
+}
 function savePeriods() {
-  const ok = periods.value.every((p) => /^\d{2}:\d{2}$/.test(p.start) && /^\d{2}:\d{2}$/.test(p.end))
+  const norm = periods.value.map((p) => ({ start: p.start.slice(0, 5), end: p.end.slice(0, 5) }))
+  const ok = norm.every((p) => /^\d{2}:\d{2}$/.test(p.start) && /^\d{2}:\d{2}$/.test(p.end))
   if (!ok) return toast('时间格式应为 08:00')
-  guard(() => updateProfile({ periods: periods.value.map((p) => ({ ...p })) }), '作息已保存')
+  guard(() => updateProfile({ periods: norm }), '作息已保存')
   periodsOpen.value = false
 }
 function resetPeriods() { periods.value = NUIST_DEFAULT_PERIODS.map((p) => ({ ...p })) }
@@ -162,7 +167,7 @@ function toggleDemo() {
         <label>或者直接选第 1 周的周一</label>
         <input type="date" class="input" :value="mySettings.termStart" @change="applyTermStart" />
       </div>
-      <button class="btn ghost block small" @click="periodsOpen = true">⏰ 作息时间（{{ mySettings.periods.length }} 节）</button>
+      <button class="btn ghost block small" @click="openPeriods">⏰ 作息时间（{{ mySettings.periods.length }} 节）</button>
     </div>
 
     <div class="card">
@@ -206,7 +211,7 @@ function toggleDemo() {
         <div class="row between"><h3 style="margin: 0">作息时间</h3><button class="btn ghost small" @click="resetPeriods">恢复南信大默认</button></div>
         <p class="muted">默认值来自网络资料，可能和实际不一样，请对照学校作息表修改。</p>
         <div v-for="(p, i) in periods" :key="i" class="row prow">
-          <b style="width: 40px">第{{ i + 1 }}节</b>
+          <b class="pidx">第{{ i + 1 }}节</b>
           <input v-model="p.start" type="time" class="input" />
           <span>-</span>
           <input v-model="p.end" type="time" class="input" />
@@ -231,5 +236,6 @@ function toggleDemo() {
 .sw { padding: 8px 0; border-bottom: 1px solid var(--line); }
 .sw input[type='checkbox'] { width: 20px; height: 20px; accent-color: var(--c2); }
 .prow { margin-bottom: 8px; gap: 6px; }
+.prow .pidx { width: 52px; flex: none; white-space: nowrap; font-size: 13px; }
 .prow .input { padding: 6px; }
 </style>

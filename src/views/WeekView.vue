@@ -4,7 +4,7 @@ import { mySettings, partnerView, state } from '../store'
 import { commonFree, coursesOn, dateOf, describeWeeks, maxWeek, weekOf, WEEKDAY_NAMES } from '../lib/schedule'
 import type { Course } from '../lib/types'
 
-const ROW = 54
+const ROW = 58
 const settings = mySettings
 const current = computed(() => weekOf(settings.value.termStart, new Date()))
 const week = ref(Math.max(1, current.value))
@@ -101,6 +101,7 @@ function open(b: Block) {
           <div v-for="(p, i) in periods" :key="i" class="tc" :style="{ height: ROW + 'px' }">
             <b>{{ i + 1 }}</b>
             <small>{{ p.start }}</small>
+            <small class="pe">{{ p.end }}</small>
           </div>
         </div>
         <div v-for="d in days" :key="d" class="day" :class="{ today: d === todayWd }" :style="{ height: periods.length * ROW + 'px' }">
@@ -141,14 +142,15 @@ function open(b: Block) {
 .grid { background: var(--card); border-radius: 14px; overflow: hidden; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04); }
 .head, .body { display: flex; }
 .head { border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--card); z-index: 2; }
-.tcol { width: 34px; flex: none; }
+.tcol { width: 38px; flex: none; }
 .dh { flex: 1; text-align: center; padding: 6px 0; font-size: 12px; }
 .dh small { color: var(--muted); font-size: 10px; }
 .dh.today { color: var(--c2); font-weight: 700; }
-.tc { display: flex; flex-direction: column; align-items: center; justify-content: center; border-bottom: 1px dashed var(--line); font-size: 11px; }
+.tc { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; border-bottom: 1px dashed var(--line); font-size: 11px; line-height: 1.15; }
 .tc small { font-size: 9px; color: var(--muted); }
+.tc small.pe { opacity: 0.72; }
 .day { flex: 1; position: relative; border-left: 1px solid var(--line); min-width: 0;
-  background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 53px, var(--line) 53px, var(--line) 54px); }
+  background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 57px, var(--line) 57px, var(--line) 58px); }
 .day.today { background-color: color-mix(in srgb, var(--soft) 55%, transparent); }
 .free-bg { position: absolute; left: 0; right: 0; background: repeating-linear-gradient(45deg, var(--soft), var(--soft) 5px, transparent 5px, transparent 10px); border-left: 2px solid var(--c1); opacity: 0.9; }
 .blk { position: absolute; border-radius: 7px; padding: 3px 4px; color: #fff; overflow: hidden; font-size: 11px; line-height: 1.25; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12); }
