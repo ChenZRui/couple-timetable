@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, watchEffect } from 'vue'
 import { state } from './store'
-import { isImageAvatar } from './lib/avatars'
+import { isImageAvatar, resolveAvatarSrc } from './lib/avatars'
 import { toastMsg } from './ui'
 
 watchEffect(() => {
@@ -13,7 +13,8 @@ const meTabAvatar = computed(() => {
   if (state.partner) return state.partner.avatar || '🐻'
   return state.me.avatar || '🐰'
 })
-const meTabIsImg = computed(() => isImageAvatar(meTabAvatar.value))
+const meTabSrc = computed(() => resolveAvatarSrc(meTabAvatar.value))
+const meTabIsPhoto = computed(() => isImageAvatar(meTabAvatar.value))
 </script>
 
 <template>
@@ -24,7 +25,7 @@ const meTabIsImg = computed(() => isImageAvatar(meTabAvatar.value))
     <router-link to="/courses"><span class="ic">📚</span>课程</router-link>
     <router-link to="/me">
       <span class="ic">
-        <img v-if="meTabIsImg" :src="meTabAvatar" alt="me" class="ic-img" />
+        <img v-if="meTabSrc" :src="meTabSrc" alt="me" :class="meTabIsPhoto ? 'ic-img' : 'ic-svg'" />
         <template v-else>{{ meTabAvatar }}</template>
       </span>
       我的
@@ -42,5 +43,12 @@ const meTabIsImg = computed(() => isImageAvatar(meTabAvatar.value))
   display: inline-block;
   vertical-align: middle;
   border: 1.5px solid var(--c1);
+}
+.ic-svg {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+  display: inline-block;
+  vertical-align: middle;
 }
 </style>

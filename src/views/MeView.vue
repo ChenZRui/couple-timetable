@@ -8,7 +8,7 @@ import {
   updateAuxVerification, updateProfile,
 } from '../store'
 import { NUIST_DEFAULT_PERIODS, termStartFromCurrentWeek, uid, weekOf } from '../lib/schedule'
-import { cropAvatarFile, isImageAvatar } from '../lib/avatars'
+import { cropAvatarFile, isImageAvatar, resolveAvatarSrc } from '../lib/avatars'
 import { requestPinHomeWidget } from '../lib/widget'
 import { refreshWidget } from '../main'
 import { APP_VERSION } from '../lib/version'
@@ -312,7 +312,10 @@ function toggleDemo() {
         当前使用自定义上传头像，点下方任意动物图标可随时切回：
       </div>
       <div class="avs">
-        <button v-for="a in AVATARS" :key="a" class="av" :class="{ on: state.me.avatar === a }" @click="setAvatar(a)">{{ a }}</button>
+        <button v-for="a in AVATARS" :key="a" class="av" :class="{ on: state.me.avatar === a }" @click="setAvatar(a)">
+          <img v-if="resolveAvatarSrc(a)" :src="resolveAvatarSrc(a)!" :alt="a" class="av-svg" />
+          <template v-else>{{ a }}</template>
+        </button>
       </div>
       <div class="field" style="margin-top: 10px; margin-bottom: 0">
         <label>主题色</label>
@@ -537,7 +540,8 @@ function toggleDemo() {
 .badge-ok { font-size: 11px; color: #2b9b64; background: #e6f9f0; padding: 1px 7px; border-radius: 999px; font-weight: 600; }
 .aux-bar { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); }
 .avs { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; margin-top: 12px; }
-.av { border: 2px solid transparent; background: var(--bg); border-radius: 12px; font-size: 22px; padding: 4px 0; }
+.av { border: 2px solid transparent; background: var(--bg); border-radius: 12px; font-size: 22px; padding: 6px 0; display: grid; place-items: center; }
+.av-svg { width: 28px; height: 28px; object-fit: contain; display: block; }
 .av.on { border-color: var(--c1); background: var(--soft); }
 .code { font-size: 22px; font-weight: 800; letter-spacing: 4px; color: var(--c2); background: var(--soft); padding: 4px 12px; border-radius: 10px; }
 .sw { padding: 8px 0; border-bottom: 1px solid var(--line); }

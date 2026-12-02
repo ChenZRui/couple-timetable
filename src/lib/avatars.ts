@@ -2,9 +2,36 @@
  * 自定义本地头像上传与居中裁剪（不依赖第三方图床，压缩后直接随 profile 云端同步）
  */
 
+export const EMOJI_AVATAR_MAP: Record<string, string> = {
+  '🐰': './avatars/1f430.svg',
+  '🐻': './avatars/1f43b.svg',
+  '🐱': './avatars/1f431.svg',
+  '🐶': './avatars/1f436.svg',
+  '🦊': './avatars/1f98a.svg',
+  '🐼': './avatars/1f43c.svg',
+  '🐨': './avatars/1f428.svg',
+  '🐹': './avatars/1f439.svg',
+  '🐧': './avatars/1f427.svg',
+  '🦄': './avatars/1f984.svg',
+  '🐥': './avatars/1f425.svg',
+  '🐸': './avatars/1f438.svg',
+  '🍓': './avatars/1f353.svg',
+  '🌸': './avatars/1f338.svg',
+  '⭐': './avatars/2b50.svg',
+  '🍑': './avatars/1f351.svg',
+}
+
 export function isImageAvatar(val: string | null | undefined): boolean {
   if (!val) return false
   return val.startsWith('data:image/') || val.startsWith('http://') || val.startsWith('https://')
+}
+
+export function resolveAvatarSrc(val: string | null | undefined): string | null {
+  const v = (val || '').trim()
+  if (!v) return null
+  if (EMOJI_AVATAR_MAP[v]) return EMOJI_AVATAR_MAP[v]
+  if (isImageAvatar(v)) return v
+  return null
 }
 
 /** 将用户选择的本地图片居中裁剪为 160x160 正方形 JPEG DataURL（约 8KB） */
