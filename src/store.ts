@@ -1,6 +1,8 @@
 import { reactive, computed } from 'vue'
 import { createClient, type SupabaseClient, type RealtimeChannel } from '@supabase/supabase-js'
 import type { Course, Couple, Period, Profile, ScheduleSettings } from './lib/types'
+import type { SchoolConfig } from './lib/adapters'
+import { loadCachedSchools, syncCloudSchools } from './lib/schools'
 import { NUIST_DEFAULT_PERIODS, colorFor, termStartFromCurrentWeek, uid } from './lib/schedule'
 import { demoCourses, demoPartnerCourses } from './lib/demo'
 
@@ -22,6 +24,7 @@ export interface AppState {
   couple: Couple | null
   myCourses: Course[]
   partnerCourses: Course[]
+  schools: SchoolConfig[]
   /** 本地专用偏好 */
   prefs: { notifyEnd: boolean; notifyStart: boolean; startAhead: number; demo: boolean; anniversary: string | null }
 }
@@ -48,6 +51,7 @@ export const state = reactive<AppState>({
   couple: null,
   myCourses: [],
   partnerCourses: [],
+  schools: loadCachedSchools(),
   prefs: { notifyEnd: true, notifyStart: true, startAhead: 10, demo: true, anniversary: null },
 })
 
@@ -226,6 +230,9 @@ export async function init() {
     }
     await reload()
     subscribe()
+    syncCloudSchools(sb).then((list) => {
+      state.schools = list
+    }).catch(() => {})
   } catch (e) {
     state.error = '云端连接失败：' + ((e as Error).message || e) + '（已使用本地缓存）'
   }

@@ -171,6 +171,103 @@ export interface FreeBlock {
   end: number
 }
 
+export interface TimeFreeInterval {
+  startMin: number
+  endMin: number
+  label: string
+}
+
+export function toMinutes(hhmm: string): number {
+  const [h, m] = hhmm.split(':').map(Number)
+  return (h || 0) * 60 + (m || 0)
+}
+
+export function formatMinutes(min: number): string {
+  const clamped = Math.max(0, Math.min(24 * 60, Math.round(min)))
+  const h = Math.floor(clamped / 60)
+  const m = clamped % 60
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
+}
+
+export function periodsEqual(a: Period[], b: Period[]): boolean {
+  if (a.length !== b.length) return false
+  return a.every((p, i) => p.start === b[i].start && p.end === b[i].end)
+}
+
+export function sameSchedule(a: ScheduleSettings, b: ScheduleSettings): boolean {
+  return a.termStart === b.termStart && periodsEqual(a.periods, b.periods)
+}
+
+export function courseMinutes(c: Course, periods: Period[]): { startMin: number; endMin: number } | null {
+  const ps = periods[c.start - 1]
+  const pe = periods[c.end - 1] ?? periods[periods.length - 1]
+  if (!ps || !pe) return null
+  return { startMin: toMinutes(ps.start), endMin: toMinutes(pe.end) }
+}
+
+/** 计算跨校时间轴的整点起止范围（分钟） */
+export function timelineBounds(aPeriods: Period[], bPeriods: Period[]): { startMin: number; endMin: number } {
+  const all = [...aPeriods, ...bPeriods]
+  if (!all.length) return { startMin: 8 * 60, endMin: 21 * 60 }
+  const minS = Math.min(...all.map((p) => toMinutes(p.start)))
+  const maxE = Math.max(...all.map((p) => toMinutes(p.end)))
+  const startMin = Math.floor(minS / 60) * 60
+  const endMin = Math.ceil(maxE / 60) * 60
+  return { startMin, endMin: Math.max(endMin, startMin + 60) }
+}
+
+/**
+ * 跨校分钟级共同空闲算法：
+ * 分别按各自的 termStart 计算当天教学周、按各自的 periods 映射真实上下课分钟区间，
+ * 求全天作息范围内的共同空闲段（默认过滤小于 20 分钟的课间碎片）。
+ */
+export function commonFreeIntervals(
+  aCourses: Course[],
+  aSettings: ScheduleSettings,
+  bCourses: Course[],
+  bSettings: ScheduleSettings,
+  date: Date,
+  minGapMinutes = 20,
+): TimeFreeInterval[] {
+  const allPeriods = [...aSettings.periods, ...bSettings.periods]
+  if (!allPeriods.length) return []
+  const dayStart = Math.min(...allPeriods.map((p) => toMinutes(p.start)))
+  const dayEnd = Math.max(...allPeriods.map((p) => toMinutes(p.end)))
+  if (dayEnd <= dayStart) return []
+
+  const wd = weekdayOf(date)
+  const busy: [number, number][] = []
+  const collect = (list: Course[], s: ScheduleSettings) => {
+    const w = weekOf(s.termStart, date)
+    for (const c of coursesOn(list, w, wd)) {
+      const m = courseMinutes(c, s.periods)
+      if (m && m.endMin > m.startMin) busy.push([Math.max(dayStart, m.startMin), Math.min(dayEnd, m.endMin)])
+    }
+  }
+  collect(aCourses, aSettings)
+  collect(bCourses, bSettings)
+
+  busy.sort((x, y) => x[0] - y[0] || x[1] - y[1])
+  const merged: [number, number][] = []
+  for (const [s, e] of busy) {
+    if (!merged.length || s > merged[merged.length - 1][1]) merged.push([s, e])
+    else merged[merged.length - 1][1] = Math.max(merged[merged.length - 1][1], e)
+  }
+
+  const free: TimeFreeInterval[] = []
+  let cursor = dayStart
+  for (const [s, e] of merged) {
+    if (s - cursor >= minGapMinutes) {
+      free.push({ startMin: cursor, endMin: s, label: `${formatMinutes(cursor)} - ${formatMinutes(s)}` })
+    }
+    cursor = Math.max(cursor, e)
+  }
+  if (dayEnd - cursor >= minGapMinutes) {
+    free.push({ startMin: cursor, endMin: dayEnd, label: `${formatMinutes(cursor)} - ${formatMinutes(dayEnd)}` })
+  }
+  return free
+}
+
 /** 两人在某天都没课的连续节次段 */
 export function commonFree(a: Course[], b: Course[], week: number, weekday: number, total: number): FreeBlock[] {
   const busy = new Set([...busySections(a, week, weekday), ...busySections(b, week, weekday)])

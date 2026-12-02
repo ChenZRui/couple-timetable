@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
-  commonFree, describeWeeks, nowStatus, parseWeeksBits, parseWeeksText,
-  termStartFromCurrentWeek, weekOf, NUIST_DEFAULT_PERIODS,
+  commonFree, commonFreeIntervals, describeWeeks, nowStatus, parseWeeksBits, parseWeeksText,
+  periodsEqual, sameSchedule, termStartFromCurrentWeek, weekOf, NUIST_DEFAULT_PERIODS,
 } from '../src/lib/schedule'
 import { INJECT_SCRIPT, parseEmapPeriods, parseEmapRows, parseTimePlaceText } from '../src/lib/nuist'
+import { buildInjectScript, parseAdapterPayload, parseAnyPastedJson, parseQzOrGenericRows, parseZfRows } from '../src/lib/adapters'
+import { BUILTIN_SCHOOLS, searchSchools } from '../src/lib/schools'
+import { parseAiScheduleJson } from '../src/lib/aiImport'
 import type { Course } from '../src/lib/types'
 
 describe('周次解析', () => {
@@ -91,5 +94,72 @@ describe('状态与空闲', () => {
   it('共同空闲', () => {
     const b = [mk({ start: 3, end: 4 })]
     expect(commonFree(cs, b, 1, 1, 11)).toEqual([{ start: 5, end: 5 }, { start: 8, end: 11 }])
+  })
+  it('跨校分钟级共同空闲（不同作息与不同开学周）', () => {
+    const aSettings = {
+      termStart: '2026-09-07',
+      periods: [
+        { start: '08:00', end: '08:45' },
+        { start: '08:55', end: '09:40' },
+        { start: '10:00', end: '10:45' },
+        { start: '10:55', end: '11:40' },
+      ],
+    }
+    const bSettings = {
+      termStart: '2026-08-31', // 早一周开学
+      periods: [
+        { start: '08:20', end: '09:05' },
+        { start: '09:15', end: '10:00' },
+        { start: '10:20', end: '11:05' },
+        { start: '11:15', end: '12:00' },
+      ],
+    }
+    expect(periodsEqual(aSettings.periods, bSettings.periods)).toBe(false)
+    expect(sameSchedule(aSettings, bSettings)).toBe(false)
+    // 2026-09-07 是 A 的第 1 周、B 的第 2 周
+    const aList = [mk({ name: 'A1', start: 1, end: 2, weeks: [1] })] // 08:00-09:40
+    const bList = [mk({ name: 'B2', start: 3, end: 4, weeks: [2] })] // 10:20-12:00
+    const free = commonFreeIntervals(aList, aSettings, bList, bSettings, new Date(2026, 8, 7), 20)
+    expect(free).toEqual([{ startMin: 9 * 60 + 40, endMin: 10 * 60 + 20, label: '09:40 - 10:20' }])
+  })
+})
+
+describe('多高校适配器与学校库', () => {
+  it('四类适配器注入脚本语法均合法', () => {
+    for (const adapter of ['emap', 'zf', 'qz', 'generic'] as const) {
+      const code = buildInjectScript({ id: adapter, name: adapter, adapter, url: 'https://example.edu.cn' })
+      expect(() => new Function(code)).not.toThrow()
+    }
+  })
+  it('正方 kbList 解析', () => {
+    const cs = parseZfRows([
+      { kcmc: '数据结构', xm: '王老师', cdmc: '教三201', xqj: '2', jcs: '1-2', zcd: '1-8周(单)' },
+    ])
+    expect(cs).toHaveLength(1)
+    expect(cs[0]).toMatchObject({ name: '数据结构', weekday: 2, start: 1, end: 2, weeks: [1, 3, 5, 7], room: '教三201' })
+  })
+  it('强智 / 通用表格解析与兜底', () => {
+    const cs = parseQzOrGenericRows([
+      { name: '操作系统', teacher: '赵老师', weeksText: '1-4周[03-04节]', room: '主楼405', weekday: 4, start: 1, end: 2, rawLines: ['操作系统'] },
+    ])
+    expect(cs[0]).toMatchObject({ name: '操作系统', weekday: 4, start: 3, end: 4, weeks: [1, 2, 3, 4], room: '主楼405' })
+    const pasted = parseAnyPastedJson(JSON.stringify({ kbList: [{ kcmc: '编译原理', xqj: '5', jcs: '5-6', zcd: '1-2周' }] }))
+    expect(pasted.courses).toHaveLength(1)
+    const fallback = parseAdapterPayload({ type: 'result', rows: [{ kcmc: '计算机网络', xqj: '1', jcs: '3-4', zcd: '1-2周' }] }, 'emap')
+    expect(fallback.courses[0].name).toBe('计算机网络')
+  })
+  it('学校搜索', () => {
+    expect(searchSchools(BUILTIN_SCHOOLS, '南信大')[0].id).toBe('nuist')
+    expect(searchSchools(BUILTIN_SCHOOLS, '江苏').length).toBeGreaterThan(3)
+  })
+})
+
+describe('AI 截图识图 JSON 解析', () => {
+  it('解析带 markdown 包裹的返回', () => {
+    const raw = '```json\n{"courses":[{"name":"概率论","teacher":"周老师","room":"逸夫楼102","weekday":"周三","start":5,"end":6,"weeks":"1-12周(双)"}],"periods":[{"start":"8:00","end":"8:45"},{"start":"8:55","end":"9:40"},{"start":"10:00","end":"10:45"},{"start":"10:55","end":"11:40"}]}\n```'
+    const res = parseAiScheduleJson(raw)
+    expect(res.courses).toHaveLength(1)
+    expect(res.courses[0]).toMatchObject({ name: '概率论', weekday: 3, start: 5, end: 6, weeks: [2, 4, 6, 8, 10, 12] })
+    expect(res.periods?.[0]).toEqual({ start: '08:00', end: '08:45' })
   })
 })

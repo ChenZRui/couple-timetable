@@ -139,3 +139,24 @@ begin
   begin alter publication supabase_realtime add table public.couples; exception when duplicate_object then null; end;
 end $$;
 alter table public.courses replica identity full;
+
+-- ========== 云端高校适配规则表（可选，支持免发版新增/更新学校） ==========
+create table if not exists public.schools (
+  id text primary key,
+  name text not null,
+  short_name text,
+  province text,
+  adapter text not null default 'generic' check (adapter in ('emap', 'zf', 'qz', 'generic')),
+  url text not null,
+  host text,
+  periods jsonb,
+  custom_script text,
+  hint text,
+  enabled boolean not null default true,
+  updated_at timestamptz not null default now()
+);
+
+alter table public.schools enable row level security;
+drop policy if exists "schools public read" on public.schools;
+create policy "schools public read" on public.schools for select to authenticated, anon using (enabled = true);
+

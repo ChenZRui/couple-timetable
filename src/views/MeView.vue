@@ -5,6 +5,7 @@ import {
   setAnniversary, setCloudConfig, state, updateProfile,
 } from '../store'
 import { NUIST_DEFAULT_PERIODS, termStartFromCurrentWeek, weekOf } from '../lib/schedule'
+import { AI_PRESETS, getAiConfig, setAiConfig, type AiConfig } from '../lib/aiImport'
 import type { Period } from '../lib/types'
 import { guard, toast } from '../ui'
 
@@ -26,6 +27,13 @@ const cloudOpen = ref(false)
 const cfg = getCloudConfig()
 const cloudUrl = ref(cfg?.url ?? '')
 const cloudKey = ref(cfg?.key ?? '')
+const aiOpen = ref(false)
+const aiCfg = getAiConfig()
+const aiConfigured = ref(!!aiCfg)
+const aiProvider = ref<'openai' | 'gemini'>(aiCfg?.provider ?? AI_PRESETS[0].config.provider)
+const aiBaseUrl = ref(aiCfg?.baseUrl ?? AI_PRESETS[0].config.baseUrl)
+const aiModel = ref(aiCfg?.model ?? AI_PRESETS[0].config.model)
+const aiKey = ref(aiCfg?.apiKey ?? '')
 const annivInput = ref(anniversary.value ?? '')
 
 const paired = computed(() => !!state.couple)
@@ -90,6 +98,33 @@ function saveCloud() {
 function clearCloud() {
   setCloudConfig(null)
   location.reload()
+}
+function applyAiPreset(idx: number) {
+  const p = AI_PRESETS[idx].config
+  aiProvider.value = p.provider
+  aiBaseUrl.value = p.baseUrl
+  aiModel.value = p.model
+}
+function saveAi() {
+  if (!aiBaseUrl.value.startsWith('http') || !aiKey.value.trim() || !aiModel.value.trim()) {
+    return toast('请完整填写接口地址、模型名和 API Key')
+  }
+  const c: AiConfig = {
+    provider: aiProvider.value,
+    baseUrl: aiBaseUrl.value.trim(),
+    apiKey: aiKey.value.trim(),
+    model: aiModel.value.trim(),
+  }
+  setAiConfig(c)
+  aiConfigured.value = true
+  aiOpen.value = false
+  toast('AI 识图配置已保存')
+}
+function clearAi() {
+  setAiConfig(null)
+  aiKey.value = ''
+  aiConfigured.value = false
+  toast('已清除 AI 配置')
 }
 function toggleDemo() {
   state.prefs.demo = !state.prefs.demo
@@ -200,6 +235,28 @@ function toggleDemo() {
         <div class="row">
           <button v-if="state.mode === 'cloud'" class="btn danger small" @click="clearCloud">断开</button>
           <button class="btn grow" @click="saveCloud">保存并连接</button>
+        </div>
+      </template>
+    </div>
+
+    <div class="card">
+      <h3>🤖 AI 截图识图配置</h3>
+      <div class="row between">
+        <span>{{ aiConfigured ? `已配置（${aiModel}）` : '未配置（可在导入课表时使用）' }}</span>
+      </div>
+      <button class="btn ghost small block" style="margin-top: 8px" @click="aiOpen = !aiOpen">{{ aiOpen ? '收起' : '配置' }}</button>
+      <template v-if="aiOpen">
+        <div class="chips" style="margin-top: 10px">
+          <button v-for="(p, i) in AI_PRESETS" :key="p.label" class="chip" :class="{ on: aiBaseUrl === p.config.baseUrl }" @click="applyAiPreset(i)">
+            {{ p.label }}
+          </button>
+        </div>
+        <div class="field" style="margin-top: 10px"><label>接口地址 (Base URL)</label><input v-model="aiBaseUrl" class="input" placeholder="https://..." /></div>
+        <div class="field"><label>视觉模型名</label><input v-model="aiModel" class="input" placeholder="qwen-vl-plus / gemini-2.5-flash" /></div>
+        <div class="field"><label>API Key</label><input v-model="aiKey" type="password" class="input" placeholder="sk-... 或 AIza..." /></div>
+        <div class="row">
+          <button v-if="aiConfigured" class="btn danger small" @click="clearAi">清除</button>
+          <button class="btn grow" @click="saveAi">保存</button>
         </div>
       </template>
     </div>

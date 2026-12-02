@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import { anniversary, mySettings, partnerSettings, partnerView, state } from '../store'
 import { useNow } from '../composables'
 import {
-  commonFree, courseTime, coursesOn, humanDuration, nowStatus, parseDate, weekOf, weekdayOf, WEEKDAY_NAMES,
+  commonFree, commonFreeIntervals, courseTime, coursesOn, humanDuration, nowStatus, parseDate, sameSchedule, weekOf, weekdayOf, WEEKDAY_NAMES,
 } from '../lib/schedule'
 import type { Course, NowStatus, ScheduleSettings } from '../lib/types'
 
@@ -59,15 +59,37 @@ function statusText(s: NowStatus): { big: string; small: string } {
   }
 }
 
+const isCrossSchool = computed(() => !!ta.value && !sameSchedule(mySettings.value, partnerSettings.value))
+
 const free = computed(() => {
   if (!ta.value || !partnerView.value) return []
+  const nowMin = now.value.getHours() * 60 + now.value.getMinutes()
+  if (isCrossSchool.value) {
+    return commonFreeIntervals(
+      state.myCourses,
+      mySettings.value,
+      partnerView.value.courses,
+      partnerSettings.value,
+      now.value,
+      20,
+    )
+      .filter((b) => b.endMin > nowMin)
+      .map((b) => ({
+        key: `${b.startMin}-${b.endMin}`,
+        text: `${b.label}（${humanDuration((b.endMin - b.startMin) * 60000)}）`,
+      }))
+  }
   const periods = mySettings.value.periods
   return commonFree(state.myCourses, partnerView.value.courses, week.value, weekday.value, periods.length)
     .map((b) => ({ ...b, label: `${periods[b.start - 1].start} - ${periods[b.end - 1].end}`, endAt: periods[b.end - 1].end }))
     .filter((b) => {
       const [h, m] = b.endAt.split(':').map(Number)
-      return h * 60 + m > now.value.getHours() * 60 + now.value.getMinutes()
+      return h * 60 + m > nowMin
     })
+    .map((b) => ({
+      key: `${b.start}-${b.end}`,
+      text: `第${b.start}${b.end > b.start ? '-' + b.end : ''}节 · ${b.label}`,
+    }))
 })
 
 const greeting = computed(() => {
@@ -107,10 +129,13 @@ const greeting = computed(() => {
     </div>
 
     <div v-if="ta" class="card">
-      <h3>💞 今天共同空闲</h3>
-      <div v-if="!free.length" class="muted">今天剩下的时间没有共同空闲的节次了</div>
+      <div class="row between" style="margin-bottom: 8px">
+        <h3 style="margin: 0">💞 今天共同空闲</h3>
+        <span v-if="isCrossSchool" class="cross-tag">跨校时间轴</span>
+      </div>
+      <div v-if="!free.length" class="muted">今天剩下的时间没有共同空闲时段了</div>
       <div class="chips">
-        <span v-for="f in free" :key="f.start" class="chip on">第{{ f.start }}{{ f.end > f.start ? '-' + f.end : '' }}节 · {{ f.label }}</span>
+        <span v-for="f in free" :key="f.key" class="chip on">{{ f.text }}</span>
       </div>
     </div>
 
@@ -150,4 +175,5 @@ const greeting = computed(() => {
 .item .name { font-weight: 600; font-size: 14px; }
 .item.past { opacity: 0.45; }
 .item.now { background: var(--soft); box-shadow: 0 0 0 2px var(--c1) inset; }
+.cross-tag { font-size: 11px; color: var(--c2); background: var(--soft); padding: 2px 8px; border-radius: 999px; font-weight: 600; }
 </style>
