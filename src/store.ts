@@ -338,14 +338,40 @@ export async function replaceMyCourses(list: Course[]) {
   }
 }
 
-export async function saveCourse(c: Course) {
+export async function saveCourse(c: Course, syncSameNameColor = false) {
   state.prefs.demo = false
   const i = state.myCourses.findIndex((x) => x.id === c.id)
   if (i >= 0) state.myCourses.splice(i, 1, c)
   else state.myCourses.push(c)
+  const affected: Course[] = [c]
+  if (syncSameNameColor && c.color) {
+    for (const item of state.myCourses) {
+      if (item.id !== c.id && item.name === c.name && item.color !== c.color) {
+        item.color = c.color
+        affected.push(item)
+      }
+    }
+  }
   emit()
   if (!sb) return
-  const r = await sb.from('courses').upsert(courseToRow(c, state.me.id))
+  const r = await sb.from('courses').upsert(affected.map((item) => courseToRow(item, state.me.id)))
+  if (r.error) fail(r.error)
+}
+
+/** 快捷修改某门课的颜色（默认同步修改同名课程） */
+export async function recolorCourse(id: string, color: string, syncSameName = true) {
+  const target = state.myCourses.find((x) => x.id === id)
+  if (!target) return
+  const affected: Course[] = []
+  for (const item of state.myCourses) {
+    if (item.id === id || (syncSameName && item.name === target.name)) {
+      item.color = color
+      affected.push(item)
+    }
+  }
+  emit()
+  if (!sb || !affected.length) return
+  const r = await sb.from('courses').upsert(affected.map((item) => courseToRow(item, state.me.id)))
   if (r.error) fail(r.error)
 }
 
@@ -403,6 +429,20 @@ export async function signInWithEmail(email: string, password: string): Promise<
   if (r.error) fail(r.error)
   await reload()
   subscribe()
+}
+
+/** 注册全新邮箱账号 */
+export async function signUpWithEmail(email: string, password: string): Promise<{ needConfirm: boolean }> {
+  const client = needCloud()
+  const clean = email.trim().toLowerCase()
+  const r = await client.auth.signUp({ email: clean, password })
+  if (r.error) fail(r.error)
+  const needConfirm = !r.data.session
+  if (!needConfirm) {
+    await reload()
+    subscribe()
+  }
+  return { needConfirm }
 }
 
 /** 退出当前正式账号并切回新游客会话 */

@@ -201,9 +201,9 @@ async function confirmImport() {
   preview.value = null
 }
 
-async function onSave(c: Course) {
+async function onSave(c: Course, syncSameName = false) {
   editing.value = null
-  await guard(() => saveCourse(c), '已保存')
+  await guard(() => saveCourse(c, syncSameName), '已保存 ✨')
 }
 async function onRemove(id: string) {
   editing.value = null

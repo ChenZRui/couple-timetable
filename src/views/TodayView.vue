@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import AvatarBadge from '../components/AvatarBadge.vue'
 import { anniversary, mySettings, partnerSettings, partnerView, state } from '../store'
 import { useNow } from '../composables'
 import {
@@ -101,19 +102,20 @@ const greeting = computed(() => {
 <template>
   <div class="page">
     <div class="hero">
+      <div class="hero-deco">✨ 🌸 🎀</div>
       <div class="avatars">
-        <span class="av">{{ me.avatar }}</span>
+        <AvatarBadge :value="me.avatar" fallback="🐰" :size="50" />
         <span class="heart">💗</span>
-        <span class="av">{{ ta?.avatar ?? '❔' }}</span>
+        <AvatarBadge :value="ta?.avatar" fallback="❔" :size="50" />
       </div>
       <div class="hero-text">
-        <div class="hi">{{ greeting }}，{{ me.name }}</div>
+        <div class="hi">{{ greeting }}，{{ me.name }} ✨</div>
         <div class="sub">
           {{ now.getMonth() + 1 }}月{{ now.getDate() }}日 {{ WEEKDAY_NAMES[weekday - 1] }}
           <template v-if="week >= 1"> · 第 {{ week }} 周</template>
           <template v-else> · 还没开学</template>
         </div>
-        <div v-if="together" class="days">在一起的第 <b>{{ together }}</b> 天</div>
+        <div v-if="together" class="days">🎀 在一起的第 <b>{{ together }}</b> 天</div>
       </div>
     </div>
 
@@ -122,13 +124,16 @@ const greeting = computed(() => {
 
     <div class="status-grid">
       <div v-for="s in [me, ta].filter(Boolean) as Side[]" :key="s.name" class="card status" :style="{ '--accent': s.color }">
-        <div class="who">{{ s.avatar }} {{ s.name }}</div>
+        <div class="who">
+          <AvatarBadge :value="s.avatar" :size="22" />
+          <span>{{ s.name }}</span>
+        </div>
         <div class="big">{{ statusText(s.status).big }}</div>
         <div class="muted">{{ statusText(s.status).small }}</div>
       </div>
     </div>
 
-    <div v-if="ta" class="card">
+    <div v-if="ta" class="card tape">
       <div class="row between" style="margin-bottom: 8px">
         <h3 style="margin: 0">💞 今天共同空闲</h3>
         <span v-if="isCrossSchool" class="cross-tag">跨校时间轴</span>
@@ -157,17 +162,17 @@ const greeting = computed(() => {
 </template>
 
 <style scoped>
-.hero { display: flex; align-items: center; gap: 14px; padding: 16px; border-radius: 20px; color: #fff; background: linear-gradient(135deg, var(--c1), var(--c2)); margin-bottom: 14px; box-shadow: 0 8px 20px rgba(255, 95, 135, 0.25); }
+.hero { position: relative; overflow: hidden; display: flex; align-items: center; gap: 14px; padding: 18px 16px; border-radius: 24px; color: #fff; background: linear-gradient(135deg, var(--c1), var(--c2)); margin-bottom: 14px; box-shadow: 0 10px 24px color-mix(in srgb, var(--c1) 35%, transparent); }
+.hero-deco { position: absolute; right: 12px; top: 8px; font-size: 13px; opacity: 0.72; letter-spacing: 3px; pointer-events: none; }
 .avatars { display: flex; align-items: center; }
-.av { width: 46px; height: 46px; border-radius: 50%; background: rgba(255, 255, 255, 0.9); display: grid; place-items: center; font-size: 26px; }
-.heart { margin: 0 -4px; z-index: 1; font-size: 18px; animation: beat 1.4s infinite; }
+.heart { margin: 0 -6px; z-index: 2; font-size: 19px; animation: beat 1.4s infinite; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.12)); }
 @keyframes beat { 0%, 100% { transform: scale(1); } 15% { transform: scale(1.25); } 30% { transform: scale(1); } }
-.hi { font-size: 18px; font-weight: 700; }
-.sub { font-size: 13px; opacity: 0.9; margin-top: 2px; }
-.days { margin-top: 6px; font-size: 13px; background: rgba(255, 255, 255, 0.22); display: inline-block; padding: 2px 10px; border-radius: 10px; }
+.hi { font-size: 18px; font-weight: 800; }
+.sub { font-size: 13px; opacity: 0.92; margin-top: 2px; }
+.days { margin-top: 6px; font-size: 12px; background: rgba(255, 255, 255, 0.24); display: inline-block; padding: 3px 10px; border-radius: 12px; backdrop-filter: blur(4px); }
 .status-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .status { border-top: 4px solid var(--accent); margin-bottom: 12px; }
-.who { font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+.who { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); margin-bottom: 6px; font-weight: 600; }
 .big { font-weight: 700; font-size: 15px; margin-bottom: 4px; line-height: 1.35; }
 .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .col-title { font-weight: 700; font-size: 13px; margin-bottom: 6px; }

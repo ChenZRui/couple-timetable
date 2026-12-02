@@ -307,8 +307,10 @@ export function uid(): string {
 }
 
 export const COURSE_COLORS = [
-  '#ff8fab', '#ffb86b', '#7bd389', '#6ec5ff', '#b39cff',
-  '#ff7a7a', '#5fd3c4', '#f7c948', '#9fa8ff', '#f49ac1',
+  '#ff8fab', '#ffa6c1', '#ff7a7a', '#ffb86b',
+  '#f7c948', '#a3d977', '#7bd389', '#5fd3c4',
+  '#6ec5ff', '#89b0ff', '#9fa8ff', '#b39cff',
+  '#d0a3ff', '#f49ac1', '#e6a4b4', '#8ecae6',
 ]
 
 export function colorFor(name: string): string {

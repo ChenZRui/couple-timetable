@@ -1,16 +1,17 @@
 <script setup lang="ts">
-import { reactive, computed } from 'vue'
+import { reactive, computed, ref } from 'vue'
 import type { Course } from '../lib/types'
 import { COURSE_COLORS, WEEKDAY_NAMES, colorFor, uid } from '../lib/schedule'
 
 const props = defineProps<{ course: Course | null; periodCount: number }>()
-const emit = defineEmits<{ save: [Course]; remove: [string]; close: [] }>()
+const emit = defineEmits<{ save: [Course, boolean]; remove: [string]; close: [] }>()
 
 const isNew = !props.course
+const syncSameName = ref(true)
 const f = reactive<Course>(
   props.course
     ? { ...props.course, weeks: [...props.course.weeks] }
-    : { id: uid(), name: '', teacher: '', room: '', weekday: 1, start: 1, end: 2, weeks: Array.from({ length: 16 }, (_, i) => i + 1) },
+    : { id: uid(), name: '', teacher: '', room: '', weekday: 1, start: 1, end: 2, weeks: Array.from({ length: 16 }, (_, i) => i + 1), color: COURSE_COLORS[0] },
 )
 
 const MAXW = 20
@@ -31,7 +32,7 @@ function quick(kind: 'all' | 'odd' | 'even' | 'none') {
 const valid = computed(() => f.name.trim() && f.weeks.length && f.end >= f.start)
 function save() {
   if (!valid.value) return
-  emit('save', { ...f, name: f.name.trim(), color: f.color || colorFor(f.name) })
+  emit('save', { ...f, name: f.name.trim(), color: f.color || colorFor(f.name) }, syncSameName.value)
 }
 </script>
 
@@ -75,9 +76,19 @@ function save() {
         </div>
       </div>
       <div class="field">
-        <label>颜色</label>
+        <label class="row between">
+          <span>🎨 课程卡片颜色</span>
+          <label class="row" style="gap: 4px; font-size: 12px; color: var(--muted)">
+            <input v-model="syncSameName" type="checkbox" />
+            <span>同名课程一起换色</span>
+          </label>
+        </label>
         <div class="chips">
-          <button v-for="c in COURSE_COLORS" :key="c" class="dot" :class="{ on: f.color === c }" :style="{ background: c }" @click="f.color = c"></button>
+          <button v-for="c in COURSE_COLORS" :key="c" type="button" class="dot" :class="{ on: f.color === c }" :style="{ background: c }" @click="f.color = c"></button>
+          <label class="dot custom-dot" :style="{ background: f.color || '#ff8fab' }" title="自定义颜色">
+            <span>+</span>
+            <input type="color" :value="f.color || '#ff8fab'" style="opacity: 0; position: absolute; inset: 0; cursor: pointer" @input="f.color = ($event.target as HTMLInputElement).value" />
+          </label>
         </div>
       </div>
       <div class="row" style="margin-top: 8px">
@@ -93,5 +104,6 @@ function save() {
 .weeks { display: grid; grid-template-columns: repeat(10, 1fr); gap: 5px; }
 .weeks .chip { padding: 5px 0; text-align: center; }
 .dot { width: 28px; height: 28px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 0 0 1px var(--line); }
-.dot.on { box-shadow: 0 0 0 2px var(--text); }
+.dot.on { box-shadow: 0 0 0 2px var(--text); transform: scale(1.1); }
+.custom-dot { position: relative; display: inline-grid; place-items: center; color: #fff; font-weight: 800; font-size: 15px; overflow: hidden; }
 </style>

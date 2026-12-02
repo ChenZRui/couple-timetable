@@ -9,6 +9,7 @@ import MeView from './views/MeView.vue'
 import { init, mySettings, onDataChanged, partnerSettings, partnerView, reload, state } from './store'
 import { buildReminders, scheduleReminders } from './lib/notify'
 import { buildWidgetSnapshot, syncHomeWidget } from './lib/widget'
+import { isImageAvatar } from './lib/avatars'
 import './style.css'
 
 const router = createRouter({
@@ -36,15 +37,16 @@ function refreshReminders() {
 
 function refreshWidget() {
   const pv = partnerView.value
+  const safeEmoji = (av: string | null | undefined, fb: string) => (!av || isImageAvatar(av) ? fb : av)
   const snap = buildWidgetSnapshot({
     meName: state.me.nickname || '我',
-    meAvatar: state.me.avatar || '🐰',
+    meAvatar: safeEmoji(state.me.avatar, '🐰'),
     meSettings: mySettings.value,
     meCourses: state.myCourses,
     partner: pv
       ? {
           name: pv.profile.nickname || 'TA',
-          avatar: pv.profile.avatar || '🐻',
+          avatar: safeEmoji(pv.profile.avatar, '🐻'),
           settings: partnerSettings.value,
           courses: pv.courses,
         }
