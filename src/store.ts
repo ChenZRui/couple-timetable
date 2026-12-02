@@ -242,7 +242,14 @@ function courseToRow(c: Course, owner: string): Row {
 }
 
 function fail(e: unknown): never {
-  const msg = (e as { message?: string })?.message || String(e)
+  let msg = (e as { message?: string })?.message || String(e)
+  if (/failed to fetch|networkerror|load failed/i.test(msg)) {
+    msg = '无法连接云端服务器，请检查网络或切换手机热点重试'
+  } else if (/invalid login credentials/i.test(msg)) {
+    msg = '用户名或密码错误'
+  } else if (/user already registered/i.test(msg)) {
+    msg = '该用户名已被注册，请直接登录或换一个用户名'
+  }
   state.error = msg
   throw new Error(msg)
 }
@@ -307,7 +314,7 @@ export async function reload() {
     if (!me) return
     const meta = (u.user?.user_metadata || {}) as Record<string, string>
     const rawEmail = u.user?.email ?? null
-    const isSynth = !!rawEmail && rawEmail.endsWith('@u.coupletimetable.app')
+    const isSynth = !!rawEmail && (rawEmail.endsWith('@u.coupletimetable.app') || rawEmail.endsWith('@coupletimetable.com'))
     state.auth = {
       email: isSynth ? null : rawEmail,
       username: meta.username || (isSynth ? rawEmail!.split('@')[0] : null),
@@ -485,9 +492,10 @@ export function accountToAuthEmail(account: string): { authEmail: string; userna
   const safe = /^[a-z0-9._-]{3,32}$/.test(lower)
     ? lower
     : 'u_' + Array.from(new TextEncoder().encode(clean)).map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 48)
-  return { authEmail: `${safe}@u.coupletimetable.app`, username: clean }
+  return { authEmail: `${safe}@coupletimetable.com`, username: clean }
 }
 
+/** 用户名或邮箱注册（自动兼容无会话/匿名原地升级，并保留本机课表与设置） */
 export async function registerAccount(
   account: string,
   password: string,
@@ -496,24 +504,54 @@ export async function registerAccount(
   const client = needCloud()
   const { authEmail, username } = accountToAuthEmail(account)
   const data = username ? { username } : {}
-  if (keepGuestData && state.auth.isAnonymous) {
-    const r = await client.auth.updateUser({ email: authEmail, password, data })
-    if (r.error) fail(r.error)
-    const u = r.data.user
-    const needConfirm = !u?.email || (!!u.new_email && u.email !== authEmail)
-    if (!needConfirm) {
-      if (username && !state.me.nickname) await updateProfile({ nickname: username }).catch(() => {})
-      await reload()
+
+  // 备份当前本机资料和课表，防止切新号时丢失
+  const snapshotProfile = { ...state.me }
+  const snapshotCourses = state.myCourses.map((c) => ({ ...c }))
+
+  const { data: sessData } = await client.auth.getSession()
+  if (keepGuestData && sessData.session && state.auth.isAnonymous) {
+    // Supabase GoTrue 升级匿名用户时，拆成两步避免 Email address "" is invalid
+    const step1 = await client.auth.updateUser({ email: authEmail, data })
+    if (!step1.error) {
+      const step2 = await client.auth.updateUser({ password })
+      if (!step2.error) {
+        const u = step2.data.user
+        const needConfirm = !u?.email || (!!u.new_email && u.email !== authEmail)
+        if (!needConfirm) {
+          if (username && !state.me.nickname) await updateProfile({ nickname: username }).catch(() => {})
+          await reload()
+          subscribe()
+        }
+        return { needConfirm }
+      }
     }
-    return { needConfirm }
+    // 若原地升级不被当前 Auth 配置允许，则自动回退到 signUp 并迁移本机资料与课表
   }
+
   const r = await client.auth.signUp({ email: authEmail, password, options: { data } })
   if (r.error) fail(r.error)
   const needConfirm = !r.data.session
-  if (!needConfirm) {
+  if (!needConfirm && r.data.user) {
+    const newId = r.data.user.id
+    if (keepGuestData) {
+      await client.from('profiles').upsert({
+        id: newId,
+        nickname: snapshotProfile.nickname && snapshotProfile.nickname !== '我' ? snapshotProfile.nickname : (username || ''),
+        avatar: snapshotProfile.avatar || '🐰',
+        theme: snapshotProfile.theme || 'pink',
+        term_start: snapshotProfile.termStart,
+        periods: snapshotProfile.periods,
+      })
+      if (snapshotCourses.length && !state.prefs.demo) {
+        const { data: existingCourses } = await client.from('courses').select('id').eq('owner_id', newId).limit(1)
+        if (!existingCourses?.length) {
+          await client.from('courses').insert(snapshotCourses.map((c) => courseToRow({ ...c, id: uid() }, newId)))
+        }
+      }
+    }
     await reload()
     subscribe()
-    if (username && !state.me.nickname) await updateProfile({ nickname: username }).catch(() => {})
   }
   return { needConfirm }
 }
