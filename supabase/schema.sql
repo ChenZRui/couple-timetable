@@ -8,9 +8,11 @@ create table if not exists public.couples (
   id uuid primary key default gen_random_uuid(),
   code text unique not null,
   anniversary date,
+  milestones jsonb,
   created_by uuid references auth.users on delete set null,
   created_at timestamptz not null default now()
 );
+alter table public.couples add column if not exists milestones jsonb;
 
 create table if not exists public.profiles (
   id uuid primary key references auth.users on delete cascade,
@@ -129,7 +131,7 @@ revoke insert, update on public.profiles from authenticated, anon;
 grant insert (id, nickname, avatar, theme, term_start, periods, updated_at) on public.profiles to authenticated;
 grant update (nickname, avatar, theme, term_start, periods, updated_at) on public.profiles to authenticated;
 revoke insert, update, delete on public.couples from authenticated, anon;
-grant update (anniversary) on public.couples to authenticated;
+grant update (anniversary, milestones) on public.couples to authenticated;
 
 -- ========== 实时同步 ==========
 do $$

@@ -2,11 +2,12 @@
 import { computed, ref } from 'vue'
 import AvatarBadge from '../components/AvatarBadge.vue'
 import {
-  anniversary, createCouple, deleteMyAccount, getCloudConfig, joinCouple, leaveCouple,
-  loginAccount, mySettings, partnerView, registerAccount, savePrefs, setAnniversary,
-  setCloudConfig, signOutAccount, state, updateAuxVerification, updateProfile,
+  createCouple, deleteMyAccount, getCloudConfig, joinCouple, leaveCouple,
+  loginAccount, milestones, mySettings, partnerView, pinnedMilestone, registerAccount,
+  saveMilestones, savePrefs, setCloudConfig, setPinnedMilestone, signOutAccount, state,
+  updateAuxVerification, updateProfile,
 } from '../store'
-import { NUIST_DEFAULT_PERIODS, termStartFromCurrentWeek, weekOf } from '../lib/schedule'
+import { NUIST_DEFAULT_PERIODS, termStartFromCurrentWeek, uid, weekOf } from '../lib/schedule'
 import { cropAvatarFile, isImageAvatar } from '../lib/avatars'
 import { requestPinHomeWidget } from '../lib/widget'
 import { refreshWidget } from '../main'
@@ -34,7 +35,11 @@ const cloudOpen = ref(false)
 const cfg = getCloudConfig()
 const cloudUrl = ref(cfg?.url ?? '')
 const cloudKey = ref(cfg?.key ?? '')
-const annivInput = ref(anniversary.value ?? '')
+
+// 纪念日管理
+const addingMilestone = ref(false)
+const newMsTitle = ref('')
+const newMsDate = ref('')
 
 // 账号登录/注册 + 辅助验证
 const authSheet = ref<null | 'login' | 'register'>(null)
@@ -117,7 +122,36 @@ async function unpair() {
 function copyCode() {
   if (state.couple) navigator.clipboard?.writeText(state.couple.code).then(() => toast('已复制'))
 }
-function saveAnniv() { guard(() => setAnniversary(annivInput.value || null), '已保存') }
+
+async function onMilestoneDateChange(id: string, e: Event) {
+  const date = (e.target as HTMLInputElement).value
+  const next = milestones.value.map((m) => (m.id === id ? { ...m, date } : { ...m }))
+  await guard(() => saveMilestones(next), '纪念日已保存 💗')
+}
+
+async function addCustomMilestone() {
+  const title = newMsTitle.value.trim()
+  if (!title) return toast('请填写纪念日名称')
+  if (!newMsDate.value) return toast('请选择日期')
+  const item = { id: uid(), title, date: newMsDate.value }
+  const next = [...milestones.value.map((m) => ({ ...m })), item]
+  await guard(() => saveMilestones(next), `已添加「${title}」💗`)
+  setPinnedMilestone(item.id)
+  newMsTitle.value = ''
+  newMsDate.value = ''
+  addingMilestone.value = false
+}
+
+async function removeCustomMilestone(id: string) {
+  const next = milestones.value.filter((m) => m.id !== id).map((m) => ({ ...m }))
+  await guard(() => saveMilestones(next), '已删除纪念日')
+}
+
+function pinMilestone(id: string, hasDate: boolean) {
+  if (!hasDate) return toast('先填好这个纪念日的日期再设为首页展示哦')
+  setPinnedMilestone(id)
+  toast('已设为首页展示 ⭐')
+}
 
 function saveCloud() {
   if (!cloudUrl.value.startsWith('https://') || cloudKey.value.length < 20) return toast('请填写正确的 Project URL 和 anon key')
@@ -313,11 +347,32 @@ function toggleDemo() {
           <button class="btn" @click="join">绑定</button>
         </div>
       </template>
-      <div class="field" style="margin-top: 12px; margin-bottom: 0">
-        <label>纪念日（在一起的日子）</label>
-        <div class="row">
-          <input v-model="annivInput" type="date" class="input grow" />
-          <button class="btn small" @click="saveAnniv">保存</button>
+      <div class="ms-box">
+        <div class="row between" style="margin-bottom: 8px">
+          <b style="font-size: 14px">💖 纪念日（点星标选主页展示）</b>
+          <button class="btn ghost small" @click="addingMilestone = !addingMilestone">{{ addingMilestone ? '取消' : '+ 添加' }}</button>
+        </div>
+        <div v-for="m in milestones" :key="m.id" class="ms-row">
+          <div class="row between" style="margin-bottom: 5px">
+            <span class="ms-title">{{ m.title }}</span>
+            <div class="row" style="gap: 4px">
+              <button
+                class="chip"
+                :class="{ on: pinnedMilestone?.id === m.id }"
+                style="padding: 2px 8px; font-size: 11px"
+                @click="pinMilestone(m.id, !!m.date)"
+              >{{ pinnedMilestone?.id === m.id ? '⭐ 主页展示中' : '☆ 设为主页' }}</button>
+              <button v-if="!m.builtin" class="btn danger small" style="padding: 2px 8px; font-size: 11px" @click="removeCustomMilestone(m.id)">×</button>
+            </div>
+          </div>
+          <input type="date" class="input" :value="m.date" @change="onMilestoneDateChange(m.id, $event)" />
+        </div>
+        <div v-if="addingMilestone" class="ms-add">
+          <input v-model="newMsTitle" class="input" placeholder="纪念日名称（如：第一次看电影 / TA生日）" style="margin-bottom: 6px" />
+          <div class="row">
+            <input v-model="newMsDate" type="date" class="input grow" />
+            <button class="btn small" @click="addCustomMilestone">添加</button>
+          </div>
         </div>
       </div>
     </div>
@@ -492,4 +547,9 @@ function toggleDemo() {
 .prow .input { padding: 6px; }
 .guide-item { padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
 .guide-item:last-child { border-bottom: none; padding-bottom: 0; }
+.ms-box { margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--line); }
+.ms-row { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.ms-row:last-of-type { border-bottom: none; }
+.ms-title { font-size: 13px; font-weight: 600; }
+.ms-add { margin-top: 8px; padding: 10px; background: var(--bg); border-radius: 12px; border: 1px dashed var(--c1); }
 </style>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import AvatarBadge from '../components/AvatarBadge.vue'
-import { anniversary, mySettings, partnerSettings, partnerView, state } from '../store'
+import { cyclePinnedMilestone, milestones, mySettings, partnerSettings, partnerView, pinnedMilestone, state } from '../store'
 import { useNow } from '../composables'
 import {
   commonFree, courseTime, coursesOn, humanDuration, nowStatus, parseDate, weekOf, weekdayOf, WEEKDAY_NAMES,
@@ -13,10 +13,19 @@ const now = useNow()
 const week = computed(() => weekOf(mySettings.value.termStart, now.value))
 const weekday = computed(() => weekdayOf(now.value))
 
-const together = computed(() => {
-  if (!anniversary.value) return null
-  const d = Math.floor((now.value.getTime() - parseDate(anniversary.value).getTime()) / 86400000) + 1
-  return d > 0 ? d : null
+const datedMilestoneCount = computed(() => milestones.value.filter((m) => /^\d{4}-\d{2}-\d{2}$/.test(m.date)).length)
+
+const milestoneDisplay = computed(() => {
+  const m = pinnedMilestone.value
+  if (!m) return null
+  const today0 = new Date(now.value.getFullYear(), now.value.getMonth(), now.value.getDate())
+  const target0 = parseDate(m.date)
+  const diff = Math.round((today0.getTime() - target0.getTime()) / 86400000)
+  if (diff >= 0) {
+    const label = m.id === 'together' ? '在一起的第' : `${m.title} 第`
+    return { prefix: label, days: diff + 1, suffix: '天' }
+  }
+  return { prefix: `距离 ${m.title} 还有`, days: -diff, suffix: '天' }
 })
 
 interface Side {
@@ -92,7 +101,15 @@ const greeting = computed(() => {
           <template v-if="week >= 1"> · 第 {{ week }} 周</template>
           <template v-else> · 还没开学</template>
         </div>
-        <div v-if="together" class="days">在一起的第 <b>{{ together }}</b> 天</div>
+        <div
+          v-if="milestoneDisplay"
+          class="days"
+          :title="datedMilestoneCount > 1 ? '点击切换展示其他纪念日' : ''"
+          @click="cyclePinnedMilestone"
+        >
+          {{ milestoneDisplay.prefix }} <b>{{ milestoneDisplay.days }}</b> {{ milestoneDisplay.suffix }}
+          <span v-if="datedMilestoneCount > 1" style="opacity: 0.8; margin-left: 3px">↻</span>
+        </div>
       </div>
     </div>
 

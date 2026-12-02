@@ -36,10 +36,20 @@ export interface Profile {
   periods: Period[] | null
 }
 
+export interface Milestone {
+  id: string
+  title: string
+  /** yyyy-mm-dd，空字符串表示尚未填写 */
+  date: string
+  /** 常驻内置纪念日（在一起 / 第一次认识）不可删除 */
+  builtin?: boolean
+}
+
 export interface Couple {
   id: string
   code: string
   anniversary: string | null
+  milestones?: Milestone[] | null
 }
 
 export type NowStatus =

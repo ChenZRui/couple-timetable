@@ -1,6 +1,6 @@
 import { reactive, computed } from 'vue'
 import { createClient, type SupabaseClient, type RealtimeChannel } from '@supabase/supabase-js'
-import type { Course, Couple, Period, Profile, ScheduleSettings } from './lib/types'
+import type { Course, Couple, Milestone, Period, Profile, ScheduleSettings } from './lib/types'
 import type { SchoolConfig } from './lib/adapters'
 import { loadCachedSchools, syncCloudSchools } from './lib/schools'
 import { NUIST_DEFAULT_PERIODS, colorFor, termStartFromCurrentWeek, uid } from './lib/schedule'
@@ -34,7 +34,37 @@ export interface AppState {
   partnerCourses: Course[]
   schools: SchoolConfig[]
   /** 本地专用偏好 */
-  prefs: { notifyEnd: boolean; notifyStart: boolean; startAhead: number; demo: boolean; anniversary: string | null }
+  prefs: {
+    notifyEnd: boolean
+    notifyStart: boolean
+    startAhead: number
+    demo: boolean
+    anniversary: string | null
+    milestones: Milestone[]
+    pinnedMilestoneId: string
+  }
+}
+
+export function defaultMilestones(togetherDate = ''): Milestone[] {
+  return [
+    { id: 'together', title: '在一起的日子', date: togetherDate, builtin: true },
+    { id: 'first_met', title: '第一次认识的日子', date: '', builtin: true },
+  ]
+}
+
+export function normalizeMilestones(list: Milestone[] | null | undefined, fallbackTogether?: string | null): Milestone[] {
+  const src = Array.isArray(list) ? list : []
+  const byId = new Map(src.map((m) => [m.id, m]))
+  const togetherDate = byId.get('together')?.date || fallbackTogether || ''
+  const firstMetDate = byId.get('first_met')?.date || ''
+  const builtins: Milestone[] = [
+    { id: 'together', title: '在一起的日子', date: togetherDate, builtin: true },
+    { id: 'first_met', title: '第一次认识的日子', date: firstMetDate, builtin: true },
+  ]
+  const customs = src
+    .filter((m) => m.id !== 'together' && m.id !== 'first_met' && m.title?.trim())
+    .map((m) => ({ id: m.id || uid(), title: m.title.trim(), date: m.date || '' }))
+  return [...builtins, ...customs]
 }
 
 function defaultProfile(): Profile {
@@ -61,7 +91,15 @@ export const state = reactive<AppState>({
   myCourses: [],
   partnerCourses: [],
   schools: loadCachedSchools(),
-  prefs: { notifyEnd: true, notifyStart: true, startAhead: 10, demo: true, anniversary: null },
+  prefs: {
+    notifyEnd: true,
+    notifyStart: true,
+    startAhead: 10,
+    demo: true,
+    anniversary: null,
+    milestones: defaultMilestones(),
+    pinnedMilestoneId: 'together',
+  },
 })
 
 let sb: SupabaseClient | null = null
@@ -290,7 +328,14 @@ export async function reload() {
         sb.from('couples').select('*').eq('id', state.me.coupleId).maybeSingle(),
         sb.from('profiles').select('*').eq('couple_id', state.me.coupleId).neq('id', me).maybeSingle(),
       ])
-      state.couple = c.data ? { id: c.data.id, code: c.data.code, anniversary: c.data.anniversary } : null
+      state.couple = c.data
+        ? {
+            id: c.data.id,
+            code: c.data.code,
+            anniversary: c.data.anniversary,
+            milestones: Array.isArray(c.data.milestones) ? c.data.milestones : null,
+          }
+        : null
       state.partner = pp.data ? rowToProfile(pp.data) : null
       if (state.partner) {
         const pc = await sb.from('courses').select('*').eq('owner_id', state.partner.id)
@@ -514,15 +559,56 @@ export async function deleteMyAccount(): Promise<void> {
 }
 
 export async function setAnniversary(date: string | null) {
-  if (state.couple) state.couple.anniversary = date
-  state.prefs.anniversary = date
-  emit()
-  if (!sb || !state.couple) return
-  const r = await sb.from('couples').update({ anniversary: date }).eq('id', state.couple.id)
-  if (r.error) fail(r.error)
+  const list = milestones.value.map((m) => (m.id === 'together' ? { ...m, date: date || '' } : { ...m }))
+  await saveMilestones(list)
 }
 
-export const anniversary = computed<string | null>(() => state.couple?.anniversary ?? state.prefs.anniversary ?? null)
+export const milestones = computed<Milestone[]>(() => {
+  const cloud = state.couple?.milestones
+  const anniv = state.couple?.anniversary ?? state.prefs.anniversary
+  return normalizeMilestones(cloud?.length ? cloud : state.prefs.milestones, anniv)
+})
+
+export const pinnedMilestone = computed<Milestone | null>(() => {
+  const dated = milestones.value.filter((m) => /^\d{4}-\d{2}-\d{2}$/.test(m.date))
+  if (!dated.length) return null
+  return dated.find((m) => m.id === state.prefs.pinnedMilestoneId) ?? dated[0]
+})
+
+export async function saveMilestones(list: Milestone[]) {
+  const norm = normalizeMilestones(list)
+  const togetherDate = norm.find((m) => m.id === 'together')?.date || null
+  state.prefs.milestones = norm
+  state.prefs.anniversary = togetherDate
+  if (state.couple) {
+    state.couple.anniversary = togetherDate
+    state.couple.milestones = norm
+  }
+  emit()
+  if (!sb || !state.couple) return
+  const r = await sb.from('couples').update({ anniversary: togetherDate, milestones: norm }).eq('id', state.couple.id)
+  if (r.error) {
+    // 兼容尚未新增 milestones 列的旧库：至少把在一起的日子同步上去
+    const fb = await sb.from('couples').update({ anniversary: togetherDate }).eq('id', state.couple.id)
+    if (fb.error) fail(fb.error)
+  }
+}
+
+export function setPinnedMilestone(id: string) {
+  state.prefs.pinnedMilestoneId = id
+  emit()
+}
+
+export function cyclePinnedMilestone() {
+  const dated = milestones.value.filter((m) => /^\d{4}-\d{2}-\d{2}$/.test(m.date))
+  if (dated.length <= 1) return
+  const idx = dated.findIndex((m) => m.id === pinnedMilestone.value?.id)
+  const next = dated[(idx + 1) % dated.length]
+  state.prefs.pinnedMilestoneId = next.id
+  emit()
+}
+
+export const anniversary = computed<string | null>(() => milestones.value.find((m) => m.id === 'together')?.date || null)
 
 export function savePrefs() {
   emit()

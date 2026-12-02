@@ -1,11 +1,19 @@
 <script setup lang="ts">
-import { watchEffect } from 'vue'
+import { computed, watchEffect } from 'vue'
 import { state } from './store'
+import { isImageAvatar } from './lib/avatars'
 import { toastMsg } from './ui'
 
 watchEffect(() => {
   document.documentElement.dataset.theme = state.me.theme || 'pink'
 })
+
+/** 底部「我的」图标：已配对情侣用对方头像，单人用自己头像 */
+const meTabAvatar = computed(() => {
+  if (state.partner) return state.partner.avatar || '🐻'
+  return state.me.avatar || '🐰'
+})
+const meTabIsImg = computed(() => isImageAvatar(meTabAvatar.value))
 </script>
 
 <template>
@@ -14,7 +22,25 @@ watchEffect(() => {
     <router-link to="/today"><span class="ic">💗</span>今天</router-link>
     <router-link to="/week"><span class="ic">📅</span>课表</router-link>
     <router-link to="/courses"><span class="ic">📚</span>课程</router-link>
-    <router-link to="/me"><span class="ic">🐰</span>我的</router-link>
+    <router-link to="/me">
+      <span class="ic">
+        <img v-if="meTabIsImg" :src="meTabAvatar" alt="me" class="ic-img" />
+        <template v-else>{{ meTabAvatar }}</template>
+      </span>
+      我的
+    </router-link>
   </nav>
   <div v-if="toastMsg" class="toast">{{ toastMsg }}</div>
 </template>
+
+<style scoped>
+.ic-img {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  object-fit: cover;
+  display: inline-block;
+  vertical-align: middle;
+  border: 1.5px solid var(--c1);
+}
+</style>
