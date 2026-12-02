@@ -6,9 +6,9 @@ import TodayView from './views/TodayView.vue'
 import WeekView from './views/WeekView.vue'
 import CoursesView from './views/CoursesView.vue'
 import MeView from './views/MeView.vue'
-import { init, mySettings, onDataChanged, partnerSettings, partnerView, reload, state } from './store'
+import { init, mySettings, onDataChanged, partnerSettings, partnerView, pinnedMilestone, reload, state } from './store'
 import { buildReminders, scheduleReminders } from './lib/notify'
-import { buildWidgetSnapshot, syncHomeWidget } from './lib/widget'
+import { buildWidgetSnapshot, renderAvatarPngBase64, syncHomeWidget } from './lib/widget'
 import { isImageAvatar } from './lib/avatars'
 import './style.css'
 
@@ -38,21 +38,32 @@ function refreshReminders() {
 export function refreshWidget() {
   const pv = partnerView.value
   const safeEmoji = (av: string | null | undefined, fb: string) => (!av || isImageAvatar(av) ? fb : av)
-  const snap = buildWidgetSnapshot({
-    meName: state.me.nickname || '我',
-    meAvatar: safeEmoji(state.me.avatar, '🐰'),
-    meSettings: mySettings.value,
-    meCourses: state.myCourses,
-    partner: pv
-      ? {
-          name: pv.profile.nickname || 'TA',
-          avatar: safeEmoji(pv.profile.avatar, '🐻'),
-          settings: partnerSettings.value,
-          courses: pv.courses,
-        }
-      : null,
-  })
-  syncHomeWidget(snap)
+  const meRaw = state.me.avatar || '🐰'
+  const taRaw = pv?.profile.avatar || '🐻'
+
+  Promise.all([
+    renderAvatarPngBase64(meRaw, '🐰'),
+    pv ? renderAvatarPngBase64(taRaw, '🐻') : Promise.resolve(undefined),
+  ]).then(([mePng, taPng]) => {
+    const snap = buildWidgetSnapshot({
+      meName: state.me.nickname || '我',
+      meAvatar: safeEmoji(state.me.avatar, '🐰'),
+      meAvatarPng: mePng,
+      meSettings: mySettings.value,
+      meCourses: state.myCourses,
+      partner: pv
+        ? {
+            name: pv.profile.nickname || 'TA',
+            avatar: safeEmoji(pv.profile.avatar, '🐻'),
+            avatarPng: taPng,
+            settings: partnerSettings.value,
+            courses: pv.courses,
+          }
+        : null,
+      milestone: pinnedMilestone.value,
+    })
+    return syncHomeWidget(snap)
+  }).catch(() => {})
 }
 
 function refreshAll() {

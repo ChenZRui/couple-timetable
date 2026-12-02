@@ -3,7 +3,9 @@ package com.lovedaily.timetable;
 import android.appwidget.AppWidgetManager;
 import android.content.ComponentName;
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
+import android.net.Uri;
 import android.os.Build;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -45,6 +47,32 @@ public class WidgetBridgePlugin extends Plugin {
         }
         ret.put("supported", false);
         ret.put("requested", false);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void openMail(PluginCall call) {
+        JSObject ret = new JSObject();
+        Context ctx = getContext();
+        String to = call.getString("to", "2675150339@qq.com");
+        String subject = call.getString("subject", "");
+        String body = call.getString("body", "");
+        if (ctx != null) {
+            try {
+                String mailto = "mailto:" + Uri.encode(to)
+                    + "?subject=" + Uri.encode(subject)
+                    + "&body=" + Uri.encode(body);
+                Intent intent = new Intent(Intent.ACTION_SENDTO, Uri.parse(mailto));
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(intent);
+                ret.put("opened", true);
+                call.resolve(ret);
+                return;
+            } catch (Exception ignored) {
+                // fallback below
+            }
+        }
+        ret.put("opened", false);
         call.resolve(ret);
     }
 }

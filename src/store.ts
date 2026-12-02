@@ -3,7 +3,9 @@ import { createClient, type SupabaseClient, type RealtimeChannel } from '@supaba
 import type { Course, Couple, Milestone, Period, Profile, ScheduleSettings } from './lib/types'
 import type { SchoolConfig } from './lib/adapters'
 import { loadCachedSchools, syncCloudSchools } from './lib/schools'
-import { APP_VERSION_CODE } from './lib/version'
+import { APP_VERSION, APP_VERSION_CODE } from './lib/version'
+import { Capacitor } from '@capacitor/core'
+import { FEEDBACK_EMAIL, formatFeedbackMail, type FeedbackCategory } from './lib/feedback'
 import { NUIST_DEFAULT_PERIODS, colorFor, termStartFromCurrentWeek, uid } from './lib/schedule'
 import { demoCourses, demoPartnerCourses } from './lib/demo'
 
@@ -688,4 +690,74 @@ export function savePrefs() {
 
 export function periodsOrDefault(p: Period[] | null | undefined) {
   return p?.length ? p : NUIST_DEFAULT_PERIODS
+}
+
+export async function submitFeedback(params: {
+  category: FeedbackCategory
+  content: string
+  contact?: string
+}): Promise<{ savedToCloud: boolean; emailedByCloud: boolean; to: string; subject: string; body: string }> {
+  const cleanContent = params.content.trim()
+  if (cleanContent.length < 2) throw new Error('请填写具体的问题或建议内容')
+  const cleanContact = (params.contact || '').trim()
+  const nickname = state.me.nickname || '我'
+  const account = state.auth.username || state.auth.email || '游客'
+  const platform = Capacitor.getPlatform()
+
+  const mail = formatFeedbackMail({
+    category: params.category,
+    content: cleanContent,
+    contact: cleanContact,
+    nickname,
+    account,
+    appVersion: APP_VERSION,
+    platform,
+  })
+
+  if (!sb) {
+    return { savedToCloud: false, emailedByCloud: false, ...mail }
+  }
+
+  let savedToCloud = false
+  let emailedByCloud = false
+
+  try {
+    const ins = await sb.from('feedbacks').insert({
+      category: params.category,
+      content: cleanContent,
+      contact: cleanContact,
+      nickname,
+      account,
+      app_version: APP_VERSION,
+      platform,
+      target_email: FEEDBACK_EMAIL,
+    })
+    if (!ins.error) savedToCloud = true
+  } catch {
+    /* ignore */
+  }
+
+  try {
+    const fn = await sb.functions.invoke('send-feedback', {
+      body: {
+        to: FEEDBACK_EMAIL,
+        subject: mail.subject,
+        body: mail.body,
+        category: params.category,
+        content: cleanContent,
+        contact: cleanContact,
+        nickname,
+        account,
+        appVersion: APP_VERSION,
+        platform,
+      },
+    })
+    if (!fn.error && fn.data && (fn.data as { sent?: boolean }).sent) {
+      emailedByCloud = true
+    }
+  } catch {
+    /* Edge Function 未部署时静默跳过 */
+  }
+
+  return { savedToCloud, emailedByCloud, ...mail }
 }

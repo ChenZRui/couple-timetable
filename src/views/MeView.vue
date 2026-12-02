@@ -5,11 +5,12 @@ import {
   checkLatestRelease, createCouple, deleteMyAccount, getCloudConfig, joinCouple, leaveCouple,
   loginAccount, milestones, mySettings, partnerView, pinnedMilestone, registerAccount,
   saveMilestones, savePrefs, setCloudConfig, setPinnedMilestone, signOutAccount, state,
-  updateProfile,
+  submitFeedback, updateProfile,
 } from '../store'
 import { NUIST_DEFAULT_PERIODS, termStartFromCurrentWeek, uid, weekOf } from '../lib/schedule'
 import { cropAvatarFile, isImageAvatar, resolveAvatarSrc } from '../lib/avatars'
-import { requestPinHomeWidget } from '../lib/widget'
+import { openNativeMail, requestPinHomeWidget } from '../lib/widget'
+import { FEEDBACK_CATEGORIES, FEEDBACK_EMAIL, formatFeedbackMail, type FeedbackCategory } from '../lib/feedback'
 import { refreshWidget } from '../main'
 import { APP_VERSION } from '../lib/version'
 import type { Period } from '../lib/types'
@@ -49,6 +50,13 @@ const authBusy = ref(false)
 
 // 桌面小组件引导窗口
 const widgetGuideOpen = ref(false)
+
+// 问题反馈弹窗
+const feedbackOpen = ref(false)
+const fbCategory = ref<FeedbackCategory>('bug')
+const fbContent = ref('')
+const fbContact = ref('')
+const fbBusy = ref(false)
 
 const paired = computed(() => !!state.couple)
 const isSignedIn = computed(() => state.mode === 'cloud' && !state.auth.isAnonymous && !!(state.auth.username || state.auth.email))
@@ -230,6 +238,58 @@ async function checkUpdate() {
 function toggleDemo() {
   state.prefs.demo = !state.prefs.demo
   savePrefs()
+}
+
+function copyFeedbackEmail() {
+  navigator.clipboard?.writeText(FEEDBACK_EMAIL).then(
+    () => toast(`已复制邮箱：${FEEDBACK_EMAIL}`),
+    () => toast(`开发者邮箱：${FEEDBACK_EMAIL}`),
+  )
+}
+
+async function sendFeedbackByMailApp() {
+  const mail = formatFeedbackMail({
+    category: fbCategory.value,
+    content: fbContent.value.trim() || '（请在此填写你遇到的问题或建议～）',
+    contact: fbContact.value,
+    nickname: state.me.nickname || '我',
+    account: displayAccount.value || '游客',
+    appVersion: APP_VERSION,
+    platform: 'app',
+  })
+  const ok = await openNativeMail(mail.to, mail.subject, mail.body)
+  if (!ok) copyFeedbackEmail()
+}
+
+async function onSubmitFeedback() {
+  if (fbContent.value.trim().length < 2) return toast('请先简单描述一下问题或建议哦')
+  fbBusy.value = true
+  try {
+    const res = await submitFeedback({
+      category: fbCategory.value,
+      content: fbContent.value,
+      contact: fbContact.value,
+    })
+    if (res.emailedByCloud) {
+      toast(`反馈已直接发往 ${FEEDBACK_EMAIL}，感谢支持 💌`, 4000)
+      fbContent.value = ''
+      feedbackOpen.value = false
+    } else if (res.savedToCloud) {
+      toast(`反馈已提交成功（目标邮箱：${FEEDBACK_EMAIL}）💌`, 4000)
+      fbContent.value = ''
+      feedbackOpen.value = false
+    } else {
+      // 离线或云端未建表时，自动复制并拉起系统邮箱直发 2675150339@qq.com
+      navigator.clipboard?.writeText(res.body).catch(() => {})
+      await openNativeMail(res.to, res.subject, res.body)
+      toast(`已为你唤起邮箱发往 ${FEEDBACK_EMAIL}（内容已备份到剪贴板）`, 4200)
+      feedbackOpen.value = false
+    }
+  } catch (e) {
+    toast((e as Error).message, 3800)
+  } finally {
+    fbBusy.value = false
+  }
 }
 </script>
 
@@ -415,6 +475,19 @@ function toggleDemo() {
       </template>
     </div>
 
+    <!-- 问题反馈提交通道（位于云同步之后的最下方） -->
+    <div class="card">
+      <div class="row between" style="margin-bottom: 6px">
+        <h3 style="margin: 0">💌 问题反馈</h3>
+        <button class="mail-chip" @click="copyFeedbackEmail">{{ FEEDBACK_EMAIL }}</button>
+      </div>
+      <p class="muted" style="margin-top: 0">遇到导课异常、小组件显示问题或有新点子？提交后直达开发者邮箱。</p>
+      <div class="row">
+        <button class="btn small grow" @click="feedbackOpen = true">✍️ 填写问题反馈</button>
+        <button class="btn ghost small" @click="sendFeedbackByMailApp">📧 邮箱直发</button>
+      </div>
+    </div>
+
     <p class="muted" style="text-align: center">
       恋爱课表 v{{ APP_VERSION }} · 给 {{ state.me.nickname || '你' }} 和 {{ partnerView?.profile.nickname || 'TA' }} 💗
       <br />
@@ -486,6 +559,51 @@ function toggleDemo() {
         </div>
       </div>
     </div>
+
+    <!-- 问题反馈提交弹窗 -->
+    <div v-if="feedbackOpen" class="sheet-mask" @click.self="feedbackOpen = false">
+      <div class="sheet">
+        <div class="row between" style="margin-bottom: 10px">
+          <h3 style="margin: 0">💌 提交问题反馈</h3>
+          <button class="btn ghost small" @click="feedbackOpen = false">关闭</button>
+        </div>
+        <div class="muted" style="margin-bottom: 10px">
+          接收邮箱：<b>{{ FEEDBACK_EMAIL }}</b>（自动附带当前版本号方便排查）
+        </div>
+        <div class="field">
+          <label>反馈类型</label>
+          <div class="chips">
+            <button
+              v-for="cat in FEEDBACK_CATEGORIES"
+              :key="cat.id"
+              class="chip"
+              :class="{ on: fbCategory === cat.id }"
+              @click="fbCategory = cat.id"
+            >{{ cat.label }}</button>
+          </div>
+        </div>
+        <div class="field">
+          <label>问题或建议详情</label>
+          <textarea
+            v-model="fbContent"
+            rows="4"
+            class="input"
+            placeholder="请描述遇到的问题（如学校名称、哪个页面显示异常）或想要的新功能…"
+            style="resize: vertical"
+          ></textarea>
+        </div>
+        <div class="field">
+          <label>你的联系方式（选填）</label>
+          <input v-model="fbContact" class="input" placeholder="QQ / 微信 / 邮箱，方便给你回复处理进度" />
+        </div>
+        <button class="btn block" :disabled="fbBusy" @click="onSubmitFeedback">
+          {{ fbBusy ? '正在提交…' : `📨 提交并发送至 ${FEEDBACK_EMAIL}` }}
+        </button>
+        <div style="text-align: center; margin-top: 8px">
+          <button class="link-btn" @click="sendFeedbackByMailApp">或点此唤起手机邮箱客户端直接发送</button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -511,4 +629,5 @@ function toggleDemo() {
 .ms-title { font-size: 13px; font-weight: 600; }
 .ms-add { margin-top: 8px; padding: 10px; background: var(--bg); border-radius: 12px; border: 1px dashed var(--c1); }
 .link-btn { background: none; border: none; color: var(--c2); font-size: 12px; padding: 4px 8px; text-decoration: underline; }
+.mail-chip { border: 1px solid var(--line); background: var(--soft); color: var(--c2); border-radius: 999px; padding: 2px 9px; font-size: 11px; font-weight: 600; }
 </style>

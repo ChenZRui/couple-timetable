@@ -7,6 +7,7 @@ import { INJECT_SCRIPT, parseEmapPeriods, parseEmapRows, parseTimePlaceText } fr
 import { buildInjectScript, parseAdapterPayload, parseAnyPastedJson, parseQzOrGenericRows, parseZfRows } from '../src/lib/adapters'
 import { BUILTIN_SCHOOLS, searchSchools } from '../src/lib/schools'
 import { buildWidgetSnapshot } from '../src/lib/widget'
+import { FEEDBACK_EMAIL, formatFeedbackMail } from '../src/lib/feedback'
 import type { Course } from '../src/lib/types'
 
 describe('周次解析', () => {
@@ -111,13 +112,32 @@ describe('多高校适配器、学校库与小组件快照', () => {
     expect(parseAdapterPayload({ type: 'result', rows: [{ kcmc: '编译', xqj: '4', jcs: '5-6', zcd: '1-2周' }] }, 'emap').courses[0].name).toBe('编译')
     expect(searchSchools(BUILTIN_SCHOOLS, '南信大')[0].id).toBe('nuist')
   })
-  it('桌面小组件快照', () => {
+  it('桌面小组件快照与纪念日同步', () => {
     const snap = buildWidgetSnapshot({
-      meName: '我', meAvatar: '🐰',
+      meName: '我', meAvatar: '🐰', meAvatarPng: 'iVBORw0KGgo=',
       meSettings: { termStart: '2026-09-07', periods: NUIST_DEFAULT_PERIODS },
       meCourses: [mk({ name: '高数', room: '明德101' })],
       partner: null,
+      milestone: { id: 'together', title: '在一起的日子', date: '2025-05-20', builtin: true },
     })
     expect(snap.meCourses[0].name).toBe('高数')
+    expect(snap.meAvatarPng).toBe('iVBORw0KGgo=')
+    expect(snap.milestoneDate).toBe('2025-05-20')
+  })
+  it('问题反馈邮件格式化直指 2675150339@qq.com', () => {
+    const mail = formatFeedbackMail({
+      category: 'widget',
+      content: '桌面小组件希望能看明天的课',
+      contact: 'qq:123456',
+      nickname: '小橙子',
+      account: 'zhangchenrui0423',
+      appVersion: '2.0.6',
+      platform: 'android',
+    })
+    expect(mail.to).toBe('2675150339@qq.com')
+    expect(FEEDBACK_EMAIL).toBe('2675150339@qq.com')
+    expect(mail.subject).toContain('桌面组件/界面')
+    expect(mail.body).toContain('桌面小组件希望能看明天的课')
+    expect(mail.body).toContain('zhangchenrui0423')
   })
 })

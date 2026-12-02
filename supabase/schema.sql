@@ -204,3 +204,26 @@ create policy "releases bucket public read" on storage.objects
   for select to authenticated, anon
   using (bucket_id = 'releases');
 
+-- ========== 用户问题反馈表（直达 2675150339@qq.com） ==========
+create table if not exists public.feedbacks (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid default auth.uid(),
+  category text not null default 'bug',
+  content text not null check (char_length(trim(content)) between 2 and 2000),
+  contact text not null default '',
+  nickname text not null default '',
+  account text not null default '',
+  app_version text not null default '',
+  platform text not null default '',
+  target_email text not null default '2675150339@qq.com',
+  created_at timestamptz not null default now()
+);
+
+alter table public.feedbacks enable row level security;
+drop policy if exists "feedbacks public insert" on public.feedbacks;
+create policy "feedbacks public insert" on public.feedbacks
+  for insert to authenticated, anon
+  with check (char_length(trim(content)) between 2 and 2000);
+grant insert on public.feedbacks to authenticated, anon;
+
+
