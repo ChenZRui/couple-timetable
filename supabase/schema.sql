@@ -173,15 +173,34 @@ begin
 end $$;
 grant execute on function public.delete_my_account to authenticated;
 
--- ========== 应用内版本更新检查表（可选） ==========
+-- ========== 应用内版本更新检查表（草稿需人工确认改为 published 后全员可见） ==========
 create table if not exists public.app_releases (
   version_code int primary key,
   version text not null,
   download_url text not null default '',
   notes text not null default '',
-  created_at timestamptz not null default now()
+  status text not null default 'draft' check (status in ('draft', 'published')),
+  force_update boolean not null default false,
+  created_at timestamptz not null default now(),
+  published_at timestamptz
 );
+alter table public.app_releases add column if not exists status text not null default 'draft';
+alter table public.app_releases add column if not exists force_update boolean not null default false;
+alter table public.app_releases add column if not exists published_at timestamptz;
+
 alter table public.app_releases enable row level security;
 drop policy if exists "releases public read" on public.app_releases;
-create policy "releases public read" on public.app_releases for select to authenticated, anon using (true);
+create policy "releases public read" on public.app_releases
+  for select to authenticated, anon
+  using (status = 'published');
+
+-- ========== APK 分发存储桶（公开读，仅后台/管理员上传） ==========
+insert into storage.buckets (id, name, public)
+values ('releases', 'releases', true)
+on conflict (id) do update set public = true;
+
+drop policy if exists "releases bucket public read" on storage.objects;
+create policy "releases bucket public read" on storage.objects
+  for select to authenticated, anon
+  using (bucket_id = 'releases');
 

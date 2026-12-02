@@ -79,3 +79,30 @@ jobs:
           name: couple-timetable-apk
           path: ${{ runner.temp }}/couple-timetable.apk
           retention-days: 30
+
+      - name: Stage Draft Release in Supabase (Optional, awaits manual publish)
+        if: env.SUPABASE_SERVICE_ROLE_KEY != ''
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          VER=$(grep -oP "APP_VERSION = '\K[^']+" src/lib/version.ts)
+          CODE=$(grep -oP "APP_VERSION_CODE = \K[0-9]+" src/lib/version.ts)
+          OBJ="couple-timetable-v${VER}.apk"
+          curl -fsSL -X POST "${VITE_SUPABASE_URL}/storage/v1/object/releases/${OBJ}" \
+            -H "Authorization: Bearer ${SUPABASE_SERVICE_ROLE_KEY}" \
+            -H "apikey: ${SUPABASE_SERVICE_ROLE_KEY}" \
+            -H "Content-Type: application/vnd.android.package-archive" \
+            -H "x-upsert: true" \
+            --data-binary "@${RUNNER_TEMP}/couple-timetable.apk" > /dev/null
+          DL_URL="${VITE_SUPABASE_URL}/storage/v1/object/public/releases/${OBJ}"
+          NOTES=$(git log -1 --pretty=%s)
+          jq -n --argjson code "$CODE" --arg ver "$VER" --arg url "$DL_URL" --arg notes "$NOTES" \
+            '{version_code:$code, version:$ver, download_url:$url, notes:$notes, status:"draft"}' | \
+          curl -fsSL -X POST "${VITE_SUPABASE_URL}/rest/v1/app_releases" \
+            -H "Authorization: Bearer ${SUPABASE_SERVICE_ROLE_KEY}" \
+            -H "apikey: ${SUPABASE_SERVICE_ROLE_KEY}" \
+            -H "Content-Type: application/json" \
+            -H "Prefer: resolution=merge-duplicates" \
+            -d @- > /dev/null
+          echo "Staged v${VER} (${CODE}) as DRAFT -> ${DL_URL}"

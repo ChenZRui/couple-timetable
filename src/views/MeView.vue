@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import AvatarBadge from '../components/AvatarBadge.vue'
 import {
-  createCouple, deleteMyAccount, getCloudConfig, joinCouple, leaveCouple,
+  checkLatestRelease, createCouple, deleteMyAccount, getCloudConfig, joinCouple, leaveCouple,
   loginAccount, milestones, mySettings, partnerView, pinnedMilestone, registerAccount,
   saveMilestones, savePrefs, setCloudConfig, setPinnedMilestone, signOutAccount, state,
   updateAuxVerification, updateProfile,
@@ -243,6 +243,11 @@ function syncWidgetNow() {
   toast('已立即同步最新课表到桌面小组件 🔄')
 }
 
+async function checkUpdate() {
+  const res = await checkLatestRelease(true)
+  if (!res.hasUpdate) toast(`当前 v${APP_VERSION} 已是最新版本 ✨`)
+}
+
 function toggleDemo() {
   state.prefs.demo = !state.prefs.demo
   savePrefs()
@@ -443,7 +448,11 @@ function toggleDemo() {
       </template>
     </div>
 
-    <p class="muted" style="text-align: center">恋爱课表 v{{ APP_VERSION }} · 给 {{ state.me.nickname || '你' }} 和 {{ partnerView?.profile.nickname || 'TA' }} 💗</p>
+    <p class="muted" style="text-align: center">
+      恋爱课表 v{{ APP_VERSION }} · 给 {{ state.me.nickname || '你' }} 和 {{ partnerView?.profile.nickname || 'TA' }} 💗
+      <br />
+      <button class="link-btn" @click="checkUpdate">检查更新</button>
+    </p>
 
     <!-- 账号登录/注册弹窗 -->
     <div v-if="authSheet" class="sheet-mask" @click.self="authSheet = null">
@@ -556,4 +565,5 @@ function toggleDemo() {
 .ms-row:last-of-type { border-bottom: none; }
 .ms-title { font-size: 13px; font-weight: 600; }
 .ms-add { margin-top: 8px; padding: 10px; background: var(--bg); border-radius: 12px; border: 1px dashed var(--c1); }
+.link-btn { background: none; border: none; color: var(--c2); font-size: 12px; padding: 4px 8px; text-decoration: underline; }
 </style>

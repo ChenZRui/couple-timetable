@@ -3,11 +3,21 @@ import { createClient, type SupabaseClient, type RealtimeChannel } from '@supaba
 import type { Course, Couple, Milestone, Period, Profile, ScheduleSettings } from './lib/types'
 import type { SchoolConfig } from './lib/adapters'
 import { loadCachedSchools, syncCloudSchools } from './lib/schools'
+import { APP_VERSION_CODE } from './lib/version'
 import { NUIST_DEFAULT_PERIODS, colorFor, termStartFromCurrentWeek, uid } from './lib/schedule'
 import { demoCourses, demoPartnerCourses } from './lib/demo'
 
 const CACHE_KEY = 'ct.cache.v1'
 const CONFIG_KEY = 'ct.supabase'
+const DISMISSED_UPDATE_KEY = 'ct.update.dismissed'
+
+export interface ReleaseUpdate {
+  versionCode: number
+  version: string
+  downloadUrl: string
+  notes: string
+  forceUpdate: boolean
+}
 
 interface CloudConfig {
   url: string
@@ -33,6 +43,7 @@ export interface AppState {
   myCourses: Course[]
   partnerCourses: Course[]
   schools: SchoolConfig[]
+  updateInfo: ReleaseUpdate | null
   /** 本地专用偏好 */
   prefs: {
     notifyEnd: boolean
@@ -91,6 +102,7 @@ export const state = reactive<AppState>({
   myCourses: [],
   partnerCourses: [],
   schools: loadCachedSchools(),
+  updateInfo: null,
   prefs: {
     notifyEnd: true,
     notifyStart: true,
@@ -280,6 +292,7 @@ export async function init() {
     syncCloudSchools(sb).then((list) => {
       state.schools = list
     }).catch(() => {})
+    checkLatestRelease(false).catch(() => {})
   } catch (e) {
     state.error = '云端连接失败：' + ((e as Error).message || e) + '（已使用本地缓存）'
   }
@@ -556,6 +569,47 @@ export async function deleteMyAccount(): Promise<void> {
     await client.from('courses').delete().eq('owner_id', state.me.id)
   }
   await signOutAccount()
+}
+
+/**
+ * 检查已确认发布（status = 'published'）的新版本；
+ * draft 草稿版本不会被普通用户查到。
+ */
+export async function checkLatestRelease(manual = false): Promise<{ hasUpdate: boolean; info?: ReleaseUpdate }> {
+  if (!sb) return { hasUpdate: false }
+  try {
+    const { data, error } = await sb
+      .from('app_releases')
+      .select('version_code, version, download_url, notes, force_update')
+      .eq('status', 'published')
+      .order('version_code', { ascending: false })
+      .limit(1)
+      .maybeSingle()
+    if (error || !data) return { hasUpdate: false }
+    const code = Number(data.version_code) || 0
+    if (code <= APP_VERSION_CODE) return { hasUpdate: false }
+    const info: ReleaseUpdate = {
+      versionCode: code,
+      version: String(data.version || ''),
+      downloadUrl: String(data.download_url || ''),
+      notes: String(data.notes || ''),
+      forceUpdate: Boolean(data.force_update),
+    }
+    const dismissed = Number(localStorage.getItem(DISMISSED_UPDATE_KEY) || '0')
+    if (manual || info.forceUpdate || dismissed < code) {
+      state.updateInfo = info
+    }
+    return { hasUpdate: true, info }
+  } catch {
+    return { hasUpdate: false }
+  }
+}
+
+export function dismissUpdate() {
+  if (state.updateInfo && !state.updateInfo.forceUpdate) {
+    localStorage.setItem(DISMISSED_UPDATE_KEY, String(state.updateInfo.versionCode))
+    state.updateInfo = null
+  }
 }
 
 export async function setAnniversary(date: string | null) {
