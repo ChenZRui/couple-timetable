@@ -19,7 +19,14 @@ export interface AppState {
   mode: 'cloud' | 'local'
   syncing: boolean
   error: string
-  auth: { email: string | null; isAnonymous: boolean }
+  auth: {
+    email: string | null
+    username: string | null
+    isAnonymous: boolean
+    auxWechat: string
+    auxQQ: string
+    auxEmail: string
+  }
   me: Profile
   partner: Profile | null
   couple: Couple | null
@@ -34,8 +41,8 @@ function defaultProfile(): Profile {
   return {
     id: 'local',
     nickname: '我',
-    avatar: '🐰',
-    theme: 'pink',
+    avatar: '',
+    theme: 'crimson',
     coupleId: null,
     termStart: termStartFromCurrentWeek(13),
     periods: NUIST_DEFAULT_PERIODS,
@@ -47,7 +54,7 @@ export const state = reactive<AppState>({
   mode: 'local',
   syncing: false,
   error: '',
-  auth: { email: null, isAnonymous: true },
+  auth: { email: null, username: null, isAnonymous: true, auxWechat: '', auxQQ: '', auxEmail: '' },
   me: defaultProfile(),
   partner: null,
   couple: null,
@@ -247,9 +254,16 @@ export async function reload() {
     const { data: u } = await sb.auth.getUser()
     const me = u.user?.id
     if (!me) return
+    const meta = (u.user?.user_metadata || {}) as Record<string, string>
+    const rawEmail = u.user?.email ?? null
+    const isSynth = !!rawEmail && rawEmail.endsWith('@u.coupletimetable.app')
     state.auth = {
-      email: u.user?.email ?? null,
-      isAnonymous: u.user?.is_anonymous ?? !u.user?.email,
+      email: isSynth ? null : rawEmail,
+      username: meta.username || (isSynth ? rawEmail!.split('@')[0] : null),
+      isAnonymous: u.user?.is_anonymous ?? (!rawEmail && !meta.username),
+      auxWechat: meta.aux_wechat || '',
+      auxQQ: meta.aux_qq || '',
+      auxEmail: meta.aux_email || (!isSynth && rawEmail ? rawEmail : ''),
     }
     const p = await sb.from('profiles').select('*').eq('id', me).maybeSingle()
     if (p.error) fail(p.error)
@@ -407,42 +421,72 @@ export async function leaveCouple() {
   await reload()
 }
 
-// ---------- 正式账号管理 ----------
-/** 把当前匿名账号原地升级绑定为正式邮箱账号（保留所有课表与情侣配对关系） */
-export async function bindEmailAccount(email: string, password: string): Promise<{ needConfirm: boolean }> {
+// ---------- 正式账号管理（支持用户名+密码 & 辅助验证绑定） ----------
+/** 将用户名安全转换为内部唯一邮箱标识（若本身含 @ 则视为真实邮箱） */
+export function accountToAuthEmail(account: string): { authEmail: string; username: string | null } {
+  const clean = account.trim()
+  if (clean.includes('@')) return { authEmail: clean.toLowerCase(), username: null }
+  const lower = clean.toLowerCase()
+  const safe = /^[a-z0-9._-]{3,32}$/.test(lower)
+    ? lower
+    : 'u_' + Array.from(new TextEncoder().encode(clean)).map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 48)
+  return { authEmail: `${safe}@u.coupletimetable.app`, username: clean }
+}
+
+/** 用户名或邮箱注册（可选原地绑定当前游客数据，保留课表与配对） */
+export async function registerAccount(
+  account: string,
+  password: string,
+  keepGuestData: boolean,
+): Promise<{ needConfirm: boolean }> {
   const client = needCloud()
-  const clean = email.trim().toLowerCase()
-  const r = await client.auth.updateUser({ email: clean, password })
-  if (r.error) fail(r.error)
-  const u = r.data.user
-  const needConfirm = !u?.email || (!!u.new_email && u.email !== clean)
-  if (!needConfirm) {
-    state.auth = { email: u?.email ?? clean, isAnonymous: false }
+  const { authEmail, username } = accountToAuthEmail(account)
+  const data = username ? { username } : {}
+  if (keepGuestData && state.auth.isAnonymous) {
+    const r = await client.auth.updateUser({ email: authEmail, password, data })
+    if (r.error) fail(r.error)
+    const u = r.data.user
+    const needConfirm = !u?.email || (!!u.new_email && u.email !== authEmail)
+    if (!needConfirm) {
+      if (username && !state.me.nickname) await updateProfile({ nickname: username }).catch(() => {})
+      await reload()
+    }
+    return { needConfirm }
   }
-  return { needConfirm }
-}
-
-/** 换机/重新登录已有邮箱账号 */
-export async function signInWithEmail(email: string, password: string): Promise<void> {
-  const client = needCloud()
-  const r = await client.auth.signInWithPassword({ email: email.trim().toLowerCase(), password })
-  if (r.error) fail(r.error)
-  await reload()
-  subscribe()
-}
-
-/** 注册全新邮箱账号 */
-export async function signUpWithEmail(email: string, password: string): Promise<{ needConfirm: boolean }> {
-  const client = needCloud()
-  const clean = email.trim().toLowerCase()
-  const r = await client.auth.signUp({ email: clean, password })
+  const r = await client.auth.signUp({ email: authEmail, password, options: { data } })
   if (r.error) fail(r.error)
   const needConfirm = !r.data.session
   if (!needConfirm) {
     await reload()
     subscribe()
+    if (username && !state.me.nickname) await updateProfile({ nickname: username }).catch(() => {})
   }
   return { needConfirm }
+}
+
+/** 用户名或邮箱 + 密码登录 */
+export async function loginAccount(account: string, password: string): Promise<void> {
+  const client = needCloud()
+  const { authEmail } = accountToAuthEmail(account)
+  const r = await client.auth.signInWithPassword({ email: authEmail, password })
+  if (r.error) fail(r.error)
+  await reload()
+  subscribe()
+}
+
+/** 绑定/更新辅助验证信息（微信号、QQ号、各类邮箱） */
+export async function updateAuxVerification(patch: { auxWechat?: string; auxQQ?: string; auxEmail?: string }): Promise<void> {
+  const client = needCloud()
+  const data = {
+    aux_wechat: (patch.auxWechat ?? state.auth.auxWechat).trim(),
+    aux_qq: (patch.auxQQ ?? state.auth.auxQQ).trim(),
+    aux_email: (patch.auxEmail ?? state.auth.auxEmail).trim(),
+  }
+  const r = await client.auth.updateUser({ data })
+  if (r.error) fail(r.error)
+  state.auth.auxWechat = data.aux_wechat
+  state.auth.auxQQ = data.aux_qq
+  state.auth.auxEmail = data.aux_email
 }
 
 /** 退出当前正式账号并切回新游客会话 */
@@ -456,7 +500,7 @@ export async function signOutAccount(): Promise<void> {
   state.couple = null
   state.myCourses = []
   state.partnerCourses = []
-  state.auth = { email: null, isAnonymous: true }
+  state.auth = { email: null, username: null, isAnonymous: true, auxWechat: '', auxQQ: '', auxEmail: '' }
   const anon = await client.auth.signInAnonymously()
   if (!anon.error && anon.data.user) {
     await reload()

@@ -18,9 +18,37 @@ export interface AiConfig {
   model: string
 }
 
-export const AI_PRESETS: { label: string; config: Omit<AiConfig, 'apiKey'> }[] = [
+export const AI_PRESETS: { label: string; tip: string; config: Omit<AiConfig, 'apiKey'> }[] = [
   {
-    label: '通义千问 (DashScope)',
+    label: '豆包视觉 (火山方舟)',
+    tip: '填火山方舟 API Key；模型名可用默认或你的推理接入点 ep-xxxx',
+    config: {
+      provider: 'openai',
+      baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
+      model: 'doubao-1-5-vision-pro-32k-250115',
+    },
+  },
+  {
+    label: 'DeepSeek-VL2 (硅基流动)',
+    tip: 'DeepSeek 视觉版（硅基流动免费额度充足，注册即可拿 Key）',
+    config: {
+      provider: 'openai',
+      baseUrl: 'https://api.siliconflow.cn/v1',
+      model: 'deepseek-ai/deepseek-vl2',
+    },
+  },
+  {
+    label: '智谱 GLM-4V (免费)',
+    tip: '智谱开放平台免费视觉模型，支持中文课表截图',
+    config: {
+      provider: 'openai',
+      baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
+      model: 'glm-4v-flash',
+    },
+  },
+  {
+    label: '通义千问 Qwen-VL',
+    tip: '阿里云百炼 DashScope 视觉模型',
     config: {
       provider: 'openai',
       baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
@@ -28,15 +56,8 @@ export const AI_PRESETS: { label: string; config: Omit<AiConfig, 'apiKey'> }[] =
     },
   },
   {
-    label: '硅基流动 (SiliconFlow)',
-    config: {
-      provider: 'openai',
-      baseUrl: 'https://api.siliconflow.cn/v1',
-      model: 'Qwen/Qwen2.5-VL-72B-Instruct',
-    },
-  },
-  {
     label: 'Google Gemini',
+    tip: 'Google AI Studio API Key',
     config: {
       provider: 'gemini',
       baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
@@ -44,7 +65,8 @@ export const AI_PRESETS: { label: string; config: Omit<AiConfig, 'apiKey'> }[] =
     },
   },
   {
-    label: 'OpenAI 兼容自定义',
+    label: '自定义兼容接口',
+    tip: '支持任意 OpenAI 兼容视觉代理',
     config: {
       provider: 'openai',
       baseUrl: 'https://api.openai.com/v1',

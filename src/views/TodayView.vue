@@ -162,8 +162,8 @@ const greeting = computed(() => {
 </template>
 
 <style scoped>
-.hero { position: relative; overflow: hidden; display: flex; align-items: center; gap: 14px; padding: 18px 16px; border-radius: 24px; color: #fff; background: linear-gradient(135deg, var(--c1), var(--c2)); margin-bottom: 14px; box-shadow: 0 10px 24px color-mix(in srgb, var(--c1) 35%, transparent); }
-.hero-deco { position: absolute; right: 12px; top: 8px; font-size: 13px; opacity: 0.72; letter-spacing: 3px; pointer-events: none; }
+.hero { position: relative; overflow: hidden; display: flex; align-items: center; gap: 14px; padding: 18px 16px; border-radius: 22px; color: #fff; background: linear-gradient(135deg, #24191c 0%, #7c1c25 56%, #c8323a 100%); border: 1px solid rgba(217, 178, 130, 0.35); margin-bottom: 14px; box-shadow: 0 10px 26px rgba(0, 0, 0, 0.38); }
+.hero-deco { position: absolute; right: 12px; top: 8px; font-size: 13px; opacity: 0.72; letter-spacing: 3px; pointer-events: none; color: var(--gold); }
 .avatars { display: flex; align-items: center; }
 .heart { margin: 0 -6px; z-index: 2; font-size: 19px; animation: beat 1.4s infinite; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.12)); }
 @keyframes beat { 0%, 100% { transform: scale(1); } 15% { transform: scale(1.25); } 30% { transform: scale(1); } }

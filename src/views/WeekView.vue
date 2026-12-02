@@ -297,8 +297,8 @@ async function onEditRemove(id: string) {
 .wk-title small { display: block; font-size: 11px; font-weight: 400; }
 .legend { display: flex; gap: 12px; padding: 0 8px 8px; }
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; }
-.legend i.free { background: repeating-linear-gradient(45deg, var(--soft), var(--soft) 3px, #fff 3px, #fff 6px); border: 1px solid var(--c1); }
-.grid { background: var(--card); border-radius: 14px; overflow: hidden; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04); }
+.legend i.free { background: repeating-linear-gradient(45deg, var(--soft), var(--soft) 3px, transparent 3px, transparent 6px); border: 1px solid var(--c1); }
+.grid { background: var(--card); border-radius: 16px; overflow: hidden; border: 1px solid var(--line); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25); }
 .head, .body { display: flex; }
 .head { border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--card); z-index: 2; }
 .tcol { width: 38px; flex: none; }

@@ -335,13 +335,14 @@ function copyDebug() {
       <div class="sheet">
         <h3 style="margin-top: 0">✨ 配置 AI 截图识图</h3>
         <p class="muted">选择一个多模态模型服务并填入 API Key（仅保存在本机，后续可在「我的 → AI 识图配置」随时修改）。</p>
-        <div class="chips" style="margin-bottom: 10px">
+        <div class="chips" style="margin-bottom: 8px">
           <button v-for="(p, i) in AI_PRESETS" :key="p.label" class="chip" :class="{ on: aiBaseUrl === p.config.baseUrl }" @click="applyAiPreset(i)">
             {{ p.label }}
           </button>
         </div>
+        <p class="muted" style="margin: 0 0 8px">💡 推荐：豆包视觉、硅基流动 (DeepSeek-VL2)、智谱 GLM-4V-Flash 均提供免费体验额度。</p>
         <div class="field"><label>接口地址 (Base URL)</label><input v-model="aiBaseUrl" class="input" placeholder="https://..." /></div>
-        <div class="field"><label>视觉模型名</label><input v-model="aiModel" class="input" placeholder="qwen-vl-plus / gemini-2.5-flash" /></div>
+        <div class="field"><label>视觉模型名</label><input v-model="aiModel" class="input" placeholder="doubao-1-5-vision-pro-32k-250115" /></div>
         <div class="field"><label>API Key</label><input v-model="aiKey" type="password" class="input" placeholder="sk-... 或 AIza..." /></div>
         <div class="row" style="margin-top: 12px">
           <button class="btn ghost grow" @click="aiConfigOpen = false">取消</button>

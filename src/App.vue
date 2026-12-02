@@ -3,8 +3,10 @@ import { watchEffect } from 'vue'
 import { state } from './store'
 import { toastMsg } from './ui'
 
+const VALID_THEMES = new Set(['crimson', 'slate', 'wine', 'light-crimson'])
 watchEffect(() => {
-  document.documentElement.dataset.theme = state.me.theme || 'pink'
+  const t = state.me.theme
+  document.documentElement.dataset.theme = VALID_THEMES.has(t) ? t : 'crimson'
 })
 </script>
 

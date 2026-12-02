@@ -19,7 +19,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="💗 恋爱课表"
-            android:textColor="#FF5F87"
+            android:textColor="#E84A54"
             android:textSize="13sp"
             android:textStyle="bold" />
 
@@ -28,7 +28,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="今天"
-            android:textColor="#9A7B86"
+            android:textColor="#A89A9E"
             android:textSize="11sp" />
     </LinearLayout>
 
@@ -45,7 +45,7 @@
         android:paddingRight="8dp"
         android:paddingBottom="4dp"
         android:text="🐻 TA：加载中…"
-        android:textColor="#D94B72"
+        android:textColor="#F0B890"
         android:textSize="12sp"
         android:textStyle="bold" />
 
@@ -56,7 +56,7 @@
         android:layout_marginTop="10dp"
         android:gravity="center"
         android:text="点击打开恋爱课表"
-        android:textColor="#8A6E78"
+        android:textColor="#A89A9E"
         android:textSize="12sp"
         android:visibility="gone" />
 
@@ -73,7 +73,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="08:00-09:40"
-            android:textColor="#FF5F87"
+            android:textColor="#E84A54"
             android:textSize="11sp"
             android:textStyle="bold" />
 
@@ -85,7 +85,7 @@
             android:layout_weight="1"
             android:ellipsize="end"
             android:maxLines="1"
-            android:textColor="#3A2830"
+            android:textColor="#F2E9EB"
             android:textSize="12sp" />
     </LinearLayout>
 
@@ -101,7 +101,7 @@
             android:id="@+id/widget_time_2"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:textColor="#FF5F87"
+            android:textColor="#E84A54"
             android:textSize="11sp"
             android:textStyle="bold" />
 
@@ -113,7 +113,7 @@
             android:layout_weight="1"
             android:ellipsize="end"
             android:maxLines="1"
-            android:textColor="#3A2830"
+            android:textColor="#F2E9EB"
             android:textSize="12sp" />
     </LinearLayout>
 
@@ -129,7 +129,7 @@
             android:id="@+id/widget_time_3"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:textColor="#FF5F87"
+            android:textColor="#E84A54"
             android:textSize="11sp"
             android:textStyle="bold" />
 
@@ -141,7 +141,7 @@
             android:layout_weight="1"
             android:ellipsize="end"
             android:maxLines="1"
-            android:textColor="#3A2830"
+            android:textColor="#F2E9EB"
             android:textSize="12sp" />
     </LinearLayout>
 </LinearLayout>

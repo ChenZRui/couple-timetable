@@ -2,33 +2,27 @@
 import { computed, ref } from 'vue'
 import AvatarBadge from '../components/AvatarBadge.vue'
 import {
-  anniversary, bindEmailAccount, checkLatestRelease, createCouple, deleteMyAccount, getCloudConfig,
-  joinCouple, leaveCouple, mySettings, partnerView, savePrefs, setAnniversary, setCloudConfig,
-  signInWithEmail, signOutAccount, signUpWithEmail, state, updateProfile,
+  anniversary, checkLatestRelease, createCouple, deleteMyAccount, getCloudConfig,
+  joinCouple, leaveCouple, loginAccount, mySettings, partnerView, registerAccount, savePrefs,
+  setAnniversary, setCloudConfig, signOutAccount, state, updateAuxVerification, updateProfile,
 } from '../store'
 import { NUIST_DEFAULT_PERIODS, termStartFromCurrentWeek, weekOf } from '../lib/schedule'
-import { ANIME_AVATARS, EMOJI_AVATARS, cropAvatarFile } from '../lib/avatars'
+import { cropAvatarFile, isImageAvatar } from '../lib/avatars'
 import { AI_PRESETS, getAiConfig, setAiConfig, type AiConfig } from '../lib/aiImport'
 import { APP_VERSION, APP_VERSION_CODE } from '../lib/version'
 import type { Period } from '../lib/types'
 import { guard, toast } from '../ui'
 
 const THEMES = [
-  { id: 'pink', name: '樱花粉', c: '#ff85a8' },
-  { id: 'purple', name: '香芋紫', c: '#b39cff' },
-  { id: 'blue', name: '天空蓝', c: '#6ec5ff' },
-  { id: 'green', name: '薄荷绿', c: '#6fd3a8' },
-  { id: 'peach', name: '蜜桃橘', c: '#ffab76' },
+  { id: 'crimson', name: '绯墨红黑', c: '#d93b44' },
+  { id: 'slate', name: '深灰鎏金', c: '#c9a270' },
+  { id: 'wine', name: '暗夜酒红', c: '#c43c52' },
+  { id: 'light-crimson', name: '胭脂浅灰', c: '#d43841' },
 ]
 const EMAIL_DOMAINS = ['@qq.com', '@foxmail.com', '@163.com', '@gmail.com']
 
 const nickname = ref(state.me.nickname)
-const avatarTab = ref<'anime' | 'emoji'>('anime')
-const avatarGender = ref<'all' | 'girl' | 'boy'>('all')
 const avatarFileInput = ref<HTMLInputElement | null>(null)
-const filteredAnime = computed(() =>
-  avatarGender.value === 'all' ? ANIME_AVATARS : ANIME_AVATARS.filter((a) => a.gender === avatarGender.value),
-)
 
 const code = ref('')
 const curWeek = ref(Math.max(1, weekOf(mySettings.value.termStart, new Date())))
@@ -46,21 +40,29 @@ const aiProvider = ref<'openai' | 'gemini'>(aiCfg?.provider ?? AI_PRESETS[0].con
 const aiBaseUrl = ref(aiCfg?.baseUrl ?? AI_PRESETS[0].config.baseUrl)
 const aiModel = ref(aiCfg?.model ?? AI_PRESETS[0].config.model)
 const aiKey = ref(aiCfg?.apiKey ?? '')
+const activeAiTip = computed(() => AI_PRESETS.find((p) => p.config.baseUrl === aiBaseUrl.value)?.tip || '')
 
 const authSheet = ref<null | 'login' | 'register'>(null)
-const authEmail = ref('')
+const authAccount = ref('')
 const authPass = ref('')
 const keepGuestData = ref(true)
 const authBusy = ref(false)
+
+const auxOpen = ref(false)
+const auxWechat = ref(state.auth.auxWechat)
+const auxQQ = ref(state.auth.auxQQ)
+const auxEmail = ref(state.auth.auxEmail)
+
 const annivInput = ref(anniversary.value ?? '')
 
 const paired = computed(() => !!state.couple)
-const isSignedIn = computed(() => state.mode === 'cloud' && !state.auth.isAnonymous && !!state.auth.email)
+const isSignedIn = computed(() => state.mode === 'cloud' && !state.auth.isAnonymous && !!(state.auth.username || state.auth.email))
+const displayAccount = computed(() => state.auth.username || state.auth.email || '')
+const activeTheme = computed(() => (THEMES.some((t) => t.id === state.me.theme) ? state.me.theme : 'crimson'))
 
 function saveName() {
-  if (nickname.value !== state.me.nickname) guard(() => updateProfile({ nickname: nickname.value.trim() }), '昵称已保存 ✨')
+  if (nickname.value !== state.me.nickname) guard(() => updateProfile({ nickname: nickname.value.trim() }), '昵称已保存')
 }
-function setAvatar(a: string) { guard(() => updateProfile({ avatar: a }), '头像已更换 🎀') }
 function setTheme(t: string) { guard(() => updateProfile({ theme: t })) }
 
 async function onAvatarUpload(e: Event) {
@@ -70,10 +72,14 @@ async function onAvatarUpload(e: Event) {
   if (!file) return
   try {
     const dataUrl = await cropAvatarFile(file)
-    await guard(() => updateProfile({ avatar: dataUrl }), '自定义头像已上传 ✨')
+    await guard(() => updateProfile({ avatar: dataUrl }), '头像已更新 ✨')
   } catch (err) {
     toast('头像处理失败：' + ((err as Error).message || err), 3500)
   }
+}
+
+function clearAvatar() {
+  guard(() => updateProfile({ avatar: '' }), '已恢复默认头像')
 }
 
 function applyWeek() {
@@ -120,7 +126,7 @@ async function unpair() {
 function copyCode() {
   if (state.couple) navigator.clipboard?.writeText(state.couple.code).then(() => toast('已复制'))
 }
-function saveAnniv() { guard(() => setAnniversary(annivInput.value || null), '已保存 🎀') }
+function saveAnniv() { guard(() => setAnniversary(annivInput.value || null), '已保存') }
 
 function saveCloud() {
   if (!cloudUrl.value.startsWith('https://') || cloudKey.value.length < 20) return toast('请填写正确的 Project URL 和 anon key')
@@ -161,55 +167,60 @@ function clearAi() {
   toast('已清除 AI 配置')
 }
 
-function openAuth(mode: 'login' | 'register', prefillDomain = '') {
+function openAuth(mode: 'login' | 'register') {
   if (state.mode !== 'cloud') {
     toast('请先在下方「云同步」配置 Supabase 后即可使用账号登录', 3500)
     cloudOpen.value = true
     return
   }
   authSheet.value = mode
-  if (prefillDomain && !authEmail.value.includes('@')) {
-    authEmail.value = authEmail.value.trim() + prefillDomain
-  }
 }
 
-function appendDomain(domain: string) {
-  const base = authEmail.value.split('@')[0].trim()
-  authEmail.value = base + domain
+function openAux() {
+  auxWechat.value = state.auth.auxWechat
+  auxQQ.value = state.auth.auxQQ
+  auxEmail.value = state.auth.auxEmail
+  auxOpen.value = true
 }
 
-function onSocialClick(kind: 'qq' | 'wechat') {
-  if (kind === 'qq') {
-    openAuth('login', '@qq.com')
-    toast('输入你的「QQ号@qq.com」即可登录或注册 💙', 3200)
-  } else {
-    openAuth('register', '@foxmail.com')
-    toast('微信一键授权待上架开放平台后开启，现可直接用 QQ/微信邮箱注册 💚', 3800)
-  }
+function appendAuxEmailDomain(d: string) {
+  const base = auxEmail.value.split('@')[0].trim()
+  auxEmail.value = base + d
+}
+
+async function saveAux() {
+  await guard(
+    () => updateAuxVerification({ auxWechat: auxWechat.value, auxQQ: auxQQ.value, auxEmail: auxEmail.value }),
+    '辅助验证信息已保存 🛡️',
+  )
+  auxOpen.value = false
 }
 
 async function submitAuth() {
-  const email = authEmail.value.trim()
+  const acc = authAccount.value.trim()
   const pass = authPass.value
-  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return toast('请输入正确的邮箱地址（如 123456@qq.com）')
+  if (acc.length < 3) return toast('用户名至少 3 个字符')
   if (pass.length < 6) return toast('密码至少 6 位')
   authBusy.value = true
   try {
     if (authSheet.value === 'login') {
-      await signInWithEmail(email, pass)
+      await loginAccount(acc, pass)
       authSheet.value = null
       authPass.value = ''
-      toast('欢迎回来，课表已同步 🎉')
+      toast('登录成功，课表已同步 🎉')
     } else {
-      const { needConfirm } = keepGuestData.value && state.auth.isAnonymous
-        ? await bindEmailAccount(email, pass)
-        : await signUpWithEmail(email, pass)
+      const { needConfirm } = await registerAccount(acc, pass, keepGuestData.value)
       authSheet.value = null
       authPass.value = ''
-      toast(needConfirm ? '验证邮件已发到邮箱，点击链接后即可登录 📬' : '注册并登录成功 🎉', 4500)
+      toast(
+        needConfirm
+          ? '若使用用户名注册，请在 Supabase 关闭 Confirm email 以免邮件校验；若用邮箱请前往查收验证链接'
+          : '注册并登录成功 🎉',
+        5000,
+      )
     }
   } catch (e) {
-    toast((e as Error).message, 4000)
+    toast((e as Error).message, 4200)
   } finally {
     authBusy.value = false
   }
@@ -244,94 +255,81 @@ function toggleDemo() {
 
 <template>
   <div class="page">
-    <div class="page-title">🎀 我的手账档案</div>
+    <div class="page-title">我的档案 <small>v{{ APP_VERSION }}</small></div>
 
-    <!-- 账号与登录卡片（置顶醒目） -->
-    <div class="card tape auth-card">
-      <div v-if="isSignedIn" class="row between">
-        <div class="row grow">
-          <AvatarBadge :value="state.me.avatar" fallback="🐰" :size="48" />
-          <div class="grow">
-            <div class="auth-name">{{ state.me.nickname || '我' }} <span class="badge-ok">已登录</span></div>
-            <div class="muted" style="word-break: break-all">{{ state.auth.email }}</div>
+    <!-- 账号与登录卡片 -->
+    <div class="card tape">
+      <div v-if="isSignedIn">
+        <div class="row between">
+          <div class="row grow">
+            <AvatarBadge :value="state.me.avatar" :fallback="(state.me.nickname || '我').slice(0, 1)" :size="52" />
+            <div class="grow">
+              <div class="auth-name">{{ state.me.nickname || displayAccount }} <span class="badge-ok">已登录</span></div>
+              <div class="muted">账号：{{ displayAccount }}</div>
+            </div>
+          </div>
+          <div class="row" style="gap: 6px">
+            <button class="btn ghost small" @click="doSignOut">退出</button>
+            <button class="btn danger small" @click="doDeleteAccount">注销</button>
           </div>
         </div>
-        <div class="row" style="gap: 6px">
-          <button class="btn ghost small" @click="doSignOut">退出</button>
-          <button class="btn danger small" @click="doDeleteAccount">注销</button>
+        <div class="aux-bar row between">
+          <div class="muted grow">
+            🛡️ 辅助验证：
+            <span v-if="state.auth.auxWechat || state.auth.auxQQ || state.auth.auxEmail">
+              {{ [state.auth.auxWechat && '微信', state.auth.auxQQ && 'QQ', state.auth.auxEmail && '邮箱'].filter(Boolean).join(' · ') }} 已绑定
+            </span>
+            <span v-else>未绑定（可绑定微信 / QQ / 各类邮箱）</span>
+          </div>
+          <button class="btn ghost small" @click="openAux">管理</button>
         </div>
       </div>
+
       <template v-else>
-        <div class="row between" style="margin-bottom: 10px">
+        <div class="row between" style="margin-bottom: 12px">
           <div class="row grow">
-            <AvatarBadge :value="state.me.avatar" fallback="🐰" :size="48" />
+            <AvatarBadge :value="state.me.avatar" :fallback="(state.me.nickname || '我').slice(0, 1)" :size="52" />
             <div class="grow">
               <div class="auth-name">{{ state.me.nickname || '未登录游客' }}</div>
-              <div class="muted">登录后云端漫游，换手机不丢课表与配对 ✨</div>
+              <div class="muted">支持用户名+密码注册登录，换设备自动云端同步</div>
             </div>
           </div>
         </div>
-        <div class="row" style="margin-bottom: 10px">
-          <button class="btn grow small" @click="openAuth('login')">🔑 邮箱登录</button>
+        <div class="row">
+          <button class="btn grow small" @click="openAuth('login')">🔑 用户名登录</button>
           <button class="btn ghost grow small" @click="openAuth('register')">✨ 注册新账号</button>
-        </div>
-        <div class="social-row">
-          <button class="social-btn qq" @click="onSocialClick('qq')">🐧 QQ 邮箱快捷登录</button>
-          <button class="social-btn wx" @click="onSocialClick('wechat')">💬 微信 / Foxmail</button>
         </div>
       </template>
     </div>
 
-    <!-- 形象与手账主题卡片 -->
+    <!-- 个人资料与头像上传（仅保留传头像） -->
     <div class="card">
-      <h3>🎨 我的形象与手账主题</h3>
+      <h3>👤 个人资料与主题</h3>
       <div class="row" style="margin-bottom: 12px">
-        <AvatarBadge :value="state.me.avatar" fallback="🐰" :size="58" />
+        <div class="av-upload-wrap" @click="avatarFileInput?.click()">
+          <AvatarBadge :value="state.me.avatar" :fallback="(state.me.nickname || '我').slice(0, 1)" :size="60" />
+          <span class="av-cam">📷</span>
+        </div>
         <div class="field grow" style="margin: 0">
           <label>昵称</label>
-          <input v-model="nickname" class="input" placeholder="给自己起个可爱的名字" @blur="saveName" />
+          <input v-model="nickname" class="input" placeholder="输入你的昵称" @blur="saveName" />
         </div>
-        <button class="btn ghost small" style="margin-top: 18px" @click="avatarFileInput?.click()">📷 传头像</button>
+      </div>
+      <div class="row" style="margin-bottom: 12px">
+        <button class="btn ghost small grow" @click="avatarFileInput?.click()">📷 上传自定义头像</button>
+        <button v-if="isImageAvatar(state.me.avatar)" class="btn danger small" @click="clearAvatar">清除头像</button>
         <input ref="avatarFileInput" type="file" accept="image/*" style="display: none" @change="onAvatarUpload" />
       </div>
 
-      <div class="row between" style="margin-bottom: 8px">
-        <div class="seg">
-          <button :class="{ on: avatarTab === 'anime' }" @click="avatarTab = 'anime'">二次元人物</button>
-          <button :class="{ on: avatarTab === 'emoji' }" @click="avatarTab = 'emoji'">萌宠贴纸</button>
-        </div>
-        <div v-if="avatarTab === 'anime'" class="chips">
-          <button class="chip" :class="{ on: avatarGender === 'all' }" @click="avatarGender = 'all'">全部</button>
-          <button class="chip" :class="{ on: avatarGender === 'girl' }" @click="avatarGender = 'girl'">女生</button>
-          <button class="chip" :class="{ on: avatarGender === 'boy' }" @click="avatarGender = 'boy'">男生</button>
-        </div>
-      </div>
-
-      <div v-if="avatarTab === 'anime'" class="anime-grid">
-        <button
-          v-for="a in filteredAnime"
-          :key="a.id"
-          class="anime-item"
-          :class="{ on: state.me.avatar === a.id }"
-          @click="setAvatar(a.id)"
-        >
-          <AvatarBadge :value="a.id" :size="48" />
-          <span>{{ a.name }}</span>
-        </button>
-      </div>
-      <div v-else class="avs">
-        <button v-for="a in EMOJI_AVATARS" :key="a" class="av" :class="{ on: state.me.avatar === a }" @click="setAvatar(a)">{{ a }}</button>
-      </div>
-
-      <div class="field" style="margin-top: 14px; margin-bottom: 0">
-        <label>手账主题色</label>
+      <div class="field" style="margin-bottom: 0">
+        <label>界面风格</label>
         <div class="chips">
           <button
             v-for="t in THEMES"
             :key="t.id"
             class="chip"
-            :class="{ on: state.me.theme === t.id }"
-            :style="state.me.theme === t.id ? { background: t.c, borderColor: t.c } : {}"
+            :class="{ on: activeTheme === t.id }"
+            :style="activeTheme === t.id ? { background: t.c, borderColor: t.c } : {}"
             @click="setTheme(t.id)"
           >{{ t.name }}</button>
         </div>
@@ -345,8 +343,8 @@ function toggleDemo() {
       </template>
       <template v-else-if="paired">
         <div v-if="state.partner" class="row">
-          <AvatarBadge :value="state.partner.avatar" fallback="🐻" :size="50" />
-          <div class="grow"><b>{{ state.partner.nickname || 'TA' }}</b><div class="muted">已绑定，课表实时同步中 💗</div></div>
+          <AvatarBadge :value="state.partner.avatar" :fallback="(state.partner.nickname || 'TA').slice(0, 1)" :size="50" />
+          <div class="grow"><b>{{ state.partner.nickname || 'TA' }}</b><div class="muted">已绑定，课表实时同步中</div></div>
         </div>
         <div v-else class="muted">等待 TA 输入配对码…</div>
         <div class="row" style="margin-top: 10px">
@@ -404,18 +402,19 @@ function toggleDemo() {
     <div class="card">
       <h3>🤖 AI 截图识图配置</h3>
       <div class="row between">
-        <span>{{ aiConfigured ? `已配置（${aiModel}）` : '未配置（任意学校截图导课表用）' }}</span>
+        <span>{{ aiConfigured ? `已配置（${aiModel}）` : '支持豆包 / DeepSeek-VL2 / 智谱 / 通义 / Gemini' }}</span>
       </div>
-      <button class="btn ghost small block" style="margin-top: 8px" @click="aiOpen = !aiOpen">{{ aiOpen ? '收起' : '配置' }}</button>
+      <button class="btn ghost small block" style="margin-top: 8px" @click="aiOpen = !aiOpen">{{ aiOpen ? '收起' : '配置模型' }}</button>
       <template v-if="aiOpen">
         <div class="chips" style="margin-top: 10px">
           <button v-for="(p, i) in AI_PRESETS" :key="p.label" class="chip" :class="{ on: aiBaseUrl === p.config.baseUrl }" @click="applyAiPreset(i)">
             {{ p.label }}
           </button>
         </div>
-        <div class="field" style="margin-top: 10px"><label>接口地址 (Base URL)</label><input v-model="aiBaseUrl" class="input" placeholder="https://..." /></div>
-        <div class="field"><label>视觉模型名</label><input v-model="aiModel" class="input" placeholder="qwen-vl-plus / gemini-2.5-flash" /></div>
-        <div class="field"><label>API Key</label><input v-model="aiKey" type="password" class="input" placeholder="sk-... 或 AIza..." /></div>
+        <p v-if="activeAiTip" class="muted" style="margin: 8px 0 4px">💡 {{ activeAiTip }}</p>
+        <div class="field" style="margin-top: 8px"><label>接口地址 (Base URL)</label><input v-model="aiBaseUrl" class="input" placeholder="https://..." /></div>
+        <div class="field"><label>视觉模型名</label><input v-model="aiModel" class="input" placeholder="doubao-1-5-vision-pro-32k-250115" /></div>
+        <div class="field"><label>API Key</label><input v-model="aiKey" type="password" class="input" placeholder="填入对应平台的 API Key" /></div>
         <div class="row">
           <button v-if="aiConfigured" class="btn danger small" @click="clearAi">清除</button>
           <button class="btn grow" @click="saveAi">保存</button>
@@ -445,28 +444,25 @@ function toggleDemo() {
     </div>
 
     <p class="muted" style="text-align: center">
-      恋爱课表 v{{ APP_VERSION }} · 给 {{ state.me.nickname || '你' }} 和 {{ partnerView?.profile.nickname || 'TA' }} 💗
+      恋爱课表 v{{ APP_VERSION }} · 给 {{ state.me.nickname || '你' }} 和 {{ partnerView?.profile.nickname || 'TA' }}
       <br />
       <button class="link-btn" @click="checkUpdate">检查更新</button>
     </p>
 
-    <!-- 登录 / 注册抽屉 -->
+    <!-- 用户名+密码 登录 / 注册抽屉 -->
     <div v-if="authSheet" class="sheet-mask" @click.self="authSheet = null">
       <div class="sheet">
         <div class="row between" style="margin-bottom: 12px">
           <div class="seg">
-            <button :class="{ on: authSheet === 'login' }" @click="authSheet = 'login'">邮箱登录</button>
-            <button :class="{ on: authSheet === 'register' }" @click="authSheet = 'register'">账号注册</button>
+            <button :class="{ on: authSheet === 'login' }" @click="authSheet = 'login'">账号登录</button>
+            <button :class="{ on: authSheet === 'register' }" @click="authSheet = 'register'">注册账号</button>
           </div>
           <button class="btn ghost small" @click="authSheet = null">关闭</button>
         </div>
 
         <div class="field">
-          <label>邮箱（支持 QQ 邮箱 / 微信 Foxmail / 163）</label>
-          <input v-model="authEmail" type="email" class="input" placeholder="如：你的QQ号@qq.com" />
-          <div class="chips" style="margin-top: 4px">
-            <button v-for="d in EMAIL_DOMAINS" :key="d" type="button" class="chip" @click="appendDomain(d)">{{ d }}</button>
-          </div>
+          <label>用户名（也可直接填邮箱）</label>
+          <input v-model="authAccount" class="input" placeholder="如：xiaoming2026 或 123456@qq.com" />
         </div>
         <div class="field">
           <label>密码（至少 6 位）</label>
@@ -476,9 +472,37 @@ function toggleDemo() {
           <input v-model="keepGuestData" type="checkbox" />
           <span>保留本机现有的课表、作息和情侣配对关系</span>
         </label>
+        <p class="muted" style="margin-top: 0">注册登录后可在「辅助验证」里补充绑定微信、QQ 或各类邮箱，方便找回与核验。</p>
         <button class="btn block" :disabled="authBusy" @click="submitAuth">
           {{ authBusy ? '处理中…' : authSheet === 'login' ? '立即登录' : '完成注册' }}
         </button>
+      </div>
+    </div>
+
+    <!-- 辅助验证方式抽屉（微信 / QQ / 各类邮箱） -->
+    <div v-if="auxOpen" class="sheet-mask" @click.self="auxOpen = false">
+      <div class="sheet">
+        <div class="row between" style="margin-bottom: 10px">
+          <h3 style="margin: 0">🛡️ 辅助验证方式</h3>
+          <button class="btn ghost small" @click="auxOpen = false">关闭</button>
+        </div>
+        <p class="muted">可自由绑定微信号、QQ 号或常用邮箱，用于账号身份核验与找回。</p>
+        <div class="field">
+          <label>微信号（辅助核验）</label>
+          <input v-model="auxWechat" class="input" placeholder="选填，输入你的微信号" />
+        </div>
+        <div class="field">
+          <label>QQ 号（辅助核验）</label>
+          <input v-model="auxQQ" class="input" inputmode="numeric" placeholder="选填，输入你的 QQ 号" />
+        </div>
+        <div class="field">
+          <label>辅助邮箱（QQ / 163 / Foxmail / Gmail）</label>
+          <input v-model="auxEmail" type="email" class="input" placeholder="选填，如 123456@qq.com" />
+          <div class="chips" style="margin-top: 4px">
+            <button v-for="d in EMAIL_DOMAINS" :key="d" type="button" class="chip" @click="appendAuxEmailDomain(d)">{{ d }}</button>
+          </div>
+        </div>
+        <button class="btn block" style="margin-top: 8px" @click="saveAux">保存辅助验证</button>
       </div>
     </div>
 
@@ -506,28 +530,22 @@ function toggleDemo() {
 
 <style scoped>
 .auth-name { font-weight: 800; font-size: 16px; display: flex; align-items: center; gap: 6px; }
-.badge-ok { font-size: 11px; color: #2b9b64; background: #e6f9f0; padding: 1px 7px; border-radius: 999px; font-weight: 600; }
-.social-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.social-btn { border: 1.5px solid var(--line); border-radius: 14px; padding: 8px 10px; font-size: 13px; font-weight: 600; background: #fff; }
-.social-btn.qq { color: #1677ff; background: #eef6ff; border-color: #cde3ff; }
-.social-btn.wx { color: #07c160; background: #ecfaf2; border-color: #c8f0da; }
+.badge-ok { font-size: 11px; color: #f0d7b8; background: rgba(217, 178, 130, 0.18); border: 1px solid rgba(217, 178, 130, 0.35); padding: 1px 7px; border-radius: 999px; font-weight: 600; }
+.aux-bar { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--line); }
 
-.anime-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-.anime-item {
-  display: flex; flex-direction: column; align-items: center; gap: 4px;
-  border: 1.5px solid transparent; background: var(--bg); border-radius: 14px; padding: 7px 4px; font-size: 11px; color: var(--muted);
+.av-upload-wrap { position: relative; cursor: pointer; flex: none; }
+.av-cam {
+  position: absolute; right: -2px; bottom: -2px;
+  width: 22px; height: 22px; border-radius: 50%;
+  background: var(--c1); color: #fff; font-size: 11px;
+  display: grid; place-items: center; border: 2px solid var(--card);
 }
-.anime-item.on { border-color: var(--c1); background: var(--soft); color: var(--c2); font-weight: 700; }
 
-.avs { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; }
-.av { border: 2px solid transparent; background: var(--bg); border-radius: 12px; font-size: 22px; padding: 4px 0; }
-.av.on { border-color: var(--c1); background: var(--soft); }
-
-.code { font-size: 22px; font-weight: 800; letter-spacing: 4px; color: var(--c2); background: var(--soft); padding: 4px 12px; border-radius: 12px; }
+.code { font-size: 22px; font-weight: 800; letter-spacing: 4px; color: var(--gold); background: var(--surface); border: 1px solid var(--line); padding: 4px 12px; border-radius: 12px; }
 .sw { padding: 8px 0; border-bottom: 1px solid var(--line); }
-.sw input[type='checkbox'] { width: 20px; height: 20px; accent-color: var(--c2); }
+.sw input[type='checkbox'] { width: 20px; height: 20px; accent-color: var(--c1); }
 .prow { margin-bottom: 8px; gap: 6px; }
 .prow .pidx { width: 52px; flex: none; white-space: nowrap; font-size: 13px; }
 .prow .input { padding: 6px; }
-.link-btn { background: none; border: none; color: var(--c2); font-size: 12px; padding: 4px 8px; text-decoration: underline; }
+.link-btn { background: none; border: none; color: var(--gold); font-size: 12px; padding: 4px 8px; text-decoration: underline; }
 </style>
