@@ -6,8 +6,9 @@ import TodayView from './views/TodayView.vue'
 import WeekView from './views/WeekView.vue'
 import CoursesView from './views/CoursesView.vue'
 import MeView from './views/MeView.vue'
-import { init, onDataChanged, partnerSettings, reload, state } from './store'
+import { init, mySettings, onDataChanged, partnerSettings, partnerView, reload, state } from './store'
 import { buildReminders, scheduleReminders } from './lib/notify'
+import { buildWidgetSnapshot, syncHomeWidget } from './lib/widget'
 import './style.css'
 
 const router = createRouter({
@@ -33,10 +34,34 @@ function refreshReminders() {
   scheduleReminders(evs).catch((e) => console.warn('提醒设置失败', e))
 }
 
-onDataChanged(refreshReminders)
-init().then(refreshReminders)
+function refreshWidget() {
+  const pv = partnerView.value
+  const snap = buildWidgetSnapshot({
+    meName: state.me.nickname || '我',
+    meAvatar: state.me.avatar || '🐰',
+    meSettings: mySettings.value,
+    meCourses: state.myCourses,
+    partner: pv
+      ? {
+          name: pv.profile.nickname || 'TA',
+          avatar: pv.profile.avatar || '🐻',
+          settings: partnerSettings.value,
+          courses: pv.courses,
+        }
+      : null,
+  })
+  syncHomeWidget(snap)
+}
+
+function refreshAll() {
+  refreshReminders()
+  refreshWidget()
+}
+
+onDataChanged(refreshAll)
+init().then(refreshAll)
 
 CapApp.addListener('resume', () => {
   reload().catch(() => {})
-  refreshReminders()
+  refreshAll()
 }).catch(() => {})

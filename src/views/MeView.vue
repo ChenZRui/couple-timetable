@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import {
-  anniversary, createCouple, getCloudConfig, joinCouple, leaveCouple, mySettings, partnerView, savePrefs,
-  setAnniversary, setCloudConfig, state, updateProfile,
+  anniversary, bindEmailAccount, checkLatestRelease, createCouple, deleteMyAccount, getCloudConfig,
+  joinCouple, leaveCouple, mySettings, partnerView, savePrefs, setAnniversary, setCloudConfig,
+  signInWithEmail, signOutAccount, state, updateProfile,
 } from '../store'
 import { NUIST_DEFAULT_PERIODS, termStartFromCurrentWeek, weekOf } from '../lib/schedule'
 import { AI_PRESETS, getAiConfig, setAiConfig, type AiConfig } from '../lib/aiImport'
+import { APP_VERSION, APP_VERSION_CODE } from '../lib/version'
 import type { Period } from '../lib/types'
 import { guard, toast } from '../ui'
 
@@ -34,6 +36,10 @@ const aiProvider = ref<'openai' | 'gemini'>(aiCfg?.provider ?? AI_PRESETS[0].con
 const aiBaseUrl = ref(aiCfg?.baseUrl ?? AI_PRESETS[0].config.baseUrl)
 const aiModel = ref(aiCfg?.model ?? AI_PRESETS[0].config.model)
 const aiKey = ref(aiCfg?.apiKey ?? '')
+const authSheet = ref<null | 'bind' | 'login'>(null)
+const authEmail = ref('')
+const authPass = ref('')
+const authBusy = ref(false)
 const annivInput = ref(anniversary.value ?? '')
 
 const paired = computed(() => !!state.couple)
@@ -126,6 +132,52 @@ function clearAi() {
   aiConfigured.value = false
   toast('已清除 AI 配置')
 }
+
+async function submitAuth() {
+  const email = authEmail.value.trim()
+  const pass = authPass.value
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return toast('请输入正确的邮箱地址')
+  if (pass.length < 6) return toast('密码至少 6 位')
+  authBusy.value = true
+  try {
+    if (authSheet.value === 'bind') {
+      const { needConfirm } = await bindEmailAccount(email, pass)
+      authSheet.value = null
+      authPass.value = ''
+      toast(needConfirm ? '确认邮件已发送，请点击邮箱链接完成绑定 📬' : '账号绑定成功，以后换机不丢数据 🎉', 4500)
+    } else {
+      await signInWithEmail(email, pass)
+      authSheet.value = null
+      authPass.value = ''
+      toast('登录成功，课表已同步 🎉')
+    }
+  } catch (e) {
+    toast((e as Error).message, 4000)
+  } finally {
+    authBusy.value = false
+  }
+}
+
+async function doSignOut() {
+  if (!confirm('退出登录后本机将切回游客状态，确定退出吗？')) return
+  await guard(() => signOutAccount(), '已退出登录')
+}
+
+async function doDeleteAccount() {
+  if (!confirm('确定注销账号吗？将清空你在云端的全部课表并解除配对，此操作不可恢复！')) return
+  await guard(() => deleteMyAccount(), '账号数据已清空')
+}
+
+async function checkUpdate() {
+  const res = await checkLatestRelease(APP_VERSION_CODE)
+  if (!res.hasUpdate) return toast(`当前 v${APP_VERSION} 已是最新版本 ✨`)
+  const msg = `发现新版本 v${res.version}${res.notes ? '\n' + res.notes : ''}`
+  if (res.downloadUrl && confirm(msg + '\n\n是否前往下载？')) {
+    window.open(res.downloadUrl, '_blank')
+  } else {
+    toast(msg, 4500)
+  }
+}
 function toggleDemo() {
   state.prefs.demo = !state.prefs.demo
   savePrefs()
@@ -187,6 +239,32 @@ function toggleDemo() {
           <button class="btn small" @click="saveAnniv">保存</button>
         </div>
       </div>
+    </div>
+
+    <div class="card">
+      <h3>🔐 账号与数据防丢</h3>
+      <template v-if="state.mode !== 'cloud'">
+        <p class="muted">当前为本地模式，配置云同步后可绑定邮箱账号，换手机不丢课表与配对。</p>
+      </template>
+      <template v-else-if="!state.auth.isAnonymous && state.auth.email">
+        <div class="row between" style="margin-bottom: 10px">
+          <div>
+            <b>{{ state.auth.email }}</b>
+            <div class="muted">已绑定正式账号，课表与配对云端漫游</div>
+          </div>
+        </div>
+        <div class="row">
+          <button class="btn ghost small grow" @click="doSignOut">退出登录</button>
+          <button class="btn danger small" @click="doDeleteAccount">注销账号</button>
+        </div>
+      </template>
+      <template v-else>
+        <p class="muted" style="margin-top: 0">当前是游客身份，卸载或换手机会丢失课表。绑定邮箱可原地保留全部数据。</p>
+        <div class="row">
+          <button class="btn small grow" @click="authSheet = 'bind'">绑定邮箱账号</button>
+          <button class="btn ghost small grow" @click="authSheet = 'login'">登录已有账号</button>
+        </div>
+      </template>
     </div>
 
     <div class="card">
@@ -261,7 +339,26 @@ function toggleDemo() {
       </template>
     </div>
 
-    <p class="muted" style="text-align: center">恋爱课表 v0.1 · 给 {{ state.me.nickname || '你' }} 和 {{ partnerView?.profile.nickname || 'TA' }} 💗</p>
+    <p class="muted" style="text-align: center">
+      恋爱课表 v{{ APP_VERSION }} · 给 {{ state.me.nickname || '你' }} 和 {{ partnerView?.profile.nickname || 'TA' }} 💗
+      <br />
+      <button class="link-btn" @click="checkUpdate">检查更新</button>
+    </p>
+
+    <div v-if="authSheet" class="sheet-mask" @click.self="authSheet = null">
+      <div class="sheet">
+        <h3 style="margin-top: 0">{{ authSheet === 'bind' ? '🔗 绑定邮箱账号' : '🔑 登录已有账号' }}</h3>
+        <p class="muted">
+          {{ authSheet === 'bind' ? '绑定后会保留你当前的全部课表、作息和情侣配对，以后换机直接登录即可找回。' : '输入之前绑定过的邮箱和密码，将同步该账号的云端课表。' }}
+        </p>
+        <div class="field"><label>邮箱</label><input v-model="authEmail" type="email" class="input" placeholder="name@example.com" /></div>
+        <div class="field"><label>密码（至少 6 位）</label><input v-model="authPass" type="password" class="input" placeholder="输入密码" /></div>
+        <div class="row" style="margin-top: 12px">
+          <button class="btn ghost grow" @click="authSheet = null">取消</button>
+          <button class="btn grow" :disabled="authBusy" @click="submitAuth">{{ authBusy ? '处理中…' : '确认' }}</button>
+        </div>
+      </div>
+    </div>
 
     <div v-if="periodsOpen" class="sheet-mask" @click.self="periodsOpen = false">
       <div class="sheet">
@@ -295,4 +392,5 @@ function toggleDemo() {
 .prow { margin-bottom: 8px; gap: 6px; }
 .prow .pidx { width: 52px; flex: none; white-space: nowrap; font-size: 13px; }
 .prow .input { padding: 6px; }
+.link-btn { background: none; border: none; color: var(--c2); font-size: 12px; padding: 4px 8px; text-decoration: underline; }
 </style>

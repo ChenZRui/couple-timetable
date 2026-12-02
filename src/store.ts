@@ -19,6 +19,7 @@ export interface AppState {
   mode: 'cloud' | 'local'
   syncing: boolean
   error: string
+  auth: { email: string | null; isAnonymous: boolean }
   me: Profile
   partner: Profile | null
   couple: Couple | null
@@ -46,6 +47,7 @@ export const state = reactive<AppState>({
   mode: 'local',
   syncing: false,
   error: '',
+  auth: { email: null, isAnonymous: true },
   me: defaultProfile(),
   partner: null,
   couple: null,
@@ -245,9 +247,26 @@ export async function reload() {
     const { data: u } = await sb.auth.getUser()
     const me = u.user?.id
     if (!me) return
-    const p = await sb.from('profiles').select('*').eq('id', me).single()
+    state.auth = {
+      email: u.user?.email ?? null,
+      isAnonymous: u.user?.is_anonymous ?? !u.user?.email,
+    }
+    const p = await sb.from('profiles').select('*').eq('id', me).maybeSingle()
     if (p.error) fail(p.error)
-    state.me = rowToProfile(p.data)
+    if (!p.data) {
+      const ins = await sb.from('profiles').insert({
+        id: me,
+        nickname: '',
+        avatar: '🐰',
+        theme: 'pink',
+        term_start: termStartFromCurrentWeek(13),
+        periods: NUIST_DEFAULT_PERIODS,
+      }).select('*').single()
+      if (ins.error) fail(ins.error)
+      state.me = rowToProfile(ins.data)
+    } else {
+      state.me = rowToProfile(p.data)
+    }
     const mc = await sb.from('courses').select('*').eq('owner_id', me)
     if (mc.error) fail(mc.error)
     state.myCourses = mc.data.map(rowToCourse)
@@ -360,6 +379,92 @@ export async function leaveCouple() {
   const r = await needCloud().rpc('leave_couple')
   if (r.error) fail(r.error)
   await reload()
+}
+
+// ---------- 正式账号管理 ----------
+/** 把当前匿名账号原地升级绑定为正式邮箱账号（保留所有课表与情侣配对关系） */
+export async function bindEmailAccount(email: string, password: string): Promise<{ needConfirm: boolean }> {
+  const client = needCloud()
+  const clean = email.trim().toLowerCase()
+  const r = await client.auth.updateUser({ email: clean, password })
+  if (r.error) fail(r.error)
+  const u = r.data.user
+  const needConfirm = !u?.email || (!!u.new_email && u.email !== clean)
+  if (!needConfirm) {
+    state.auth = { email: u?.email ?? clean, isAnonymous: false }
+  }
+  return { needConfirm }
+}
+
+/** 换机/重新登录已有邮箱账号 */
+export async function signInWithEmail(email: string, password: string): Promise<void> {
+  const client = needCloud()
+  const r = await client.auth.signInWithPassword({ email: email.trim().toLowerCase(), password })
+  if (r.error) fail(r.error)
+  await reload()
+  subscribe()
+}
+
+/** 退出当前正式账号并切回新游客会话 */
+export async function signOutAccount(): Promise<void> {
+  const client = needCloud()
+  channel?.unsubscribe()
+  await client.auth.signOut()
+  localStorage.removeItem(CACHE_KEY)
+  state.me = defaultProfile()
+  state.partner = null
+  state.couple = null
+  state.myCourses = []
+  state.partnerCourses = []
+  state.auth = { email: null, isAnonymous: true }
+  const anon = await client.auth.signInAnonymously()
+  if (!anon.error && anon.data.user) {
+    await reload()
+    subscribe()
+  }
+}
+
+/** 注销并清空当前账号在云端的数据 */
+export async function deleteMyAccount(): Promise<void> {
+  const client = needCloud()
+  if (state.couple) {
+    try { await client.rpc('leave_couple') } catch { /* ignore */ }
+  }
+  const rpc = await client.rpc('delete_my_account')
+  if (rpc.error) {
+    // 若数据库尚未执行新版 schema.sql，退回客户端清理课程与资料
+    await client.from('courses').delete().eq('owner_id', state.me.id)
+  }
+  await signOutAccount()
+}
+
+export async function checkLatestRelease(currentVersionCode: number): Promise<{
+  hasUpdate: boolean
+  version?: string
+  downloadUrl?: string
+  notes?: string
+}> {
+  if (!sb) return { hasUpdate: false }
+  try {
+    const { data, error } = await sb
+      .from('app_releases')
+      .select('*')
+      .order('version_code', { ascending: false })
+      .limit(1)
+      .maybeSingle()
+    if (error || !data) return { hasUpdate: false }
+    if (Number(data.version_code) > currentVersionCode) {
+      return {
+        hasUpdate: true,
+        version: String(data.version || ''),
+        downloadUrl: String(data.download_url || ''),
+        notes: String(data.notes || ''),
+      }
+    }
+    return { hasUpdate: false }
+  } catch {
+    return { hasUpdate: false }
+  }
 }
 
 export async function setAnniversary(date: string | null) {

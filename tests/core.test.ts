@@ -7,6 +7,7 @@ import { INJECT_SCRIPT, parseEmapPeriods, parseEmapRows, parseTimePlaceText } fr
 import { buildInjectScript, parseAdapterPayload, parseAnyPastedJson, parseQzOrGenericRows, parseZfRows } from '../src/lib/adapters'
 import { BUILTIN_SCHOOLS, searchSchools } from '../src/lib/schools'
 import { parseAiScheduleJson } from '../src/lib/aiImport'
+import { buildWidgetSnapshot } from '../src/lib/widget'
 import type { Course } from '../src/lib/types'
 
 describe('周次解析', () => {
@@ -161,5 +162,25 @@ describe('AI 截图识图 JSON 解析', () => {
     expect(res.courses).toHaveLength(1)
     expect(res.courses[0]).toMatchObject({ name: '概率论', weekday: 3, start: 5, end: 6, weeks: [2, 4, 6, 8, 10, 12] })
     expect(res.periods?.[0]).toEqual({ start: '08:00', end: '08:45' })
+  })
+})
+
+describe('桌面小组件快照', () => {
+  it('生成完整 JSON 快照供安卓 Widget 使用', () => {
+    const snap = buildWidgetSnapshot({
+      meName: '小明',
+      meAvatar: '🐰',
+      meSettings: { termStart: '2026-09-07', periods: NUIST_DEFAULT_PERIODS },
+      meCourses: [mk({ name: '高等数学', room: '明德101' })],
+      partner: {
+        name: '小红',
+        avatar: '🐻',
+        settings: { termStart: '2026-09-07', periods: NUIST_DEFAULT_PERIODS },
+        courses: [mk({ name: '大学英语', room: '文德202' })],
+      },
+    })
+    expect(snap.hasPartner).toBe(true)
+    expect(snap.meCourses[0].name).toBe('高等数学')
+    expect(snap.taCourses[0].room).toBe('文德202')
   })
 })
