@@ -1,0 +1,35 @@
+/**
+ * 自定义本地头像上传与居中裁剪（不依赖第三方图床，压缩后直接随 profile 云端同步）
+ */
+
+export function isImageAvatar(val: string | null | undefined): boolean {
+  if (!val) return false
+  return val.startsWith('data:image/') || val.startsWith('http://') || val.startsWith('https://')
+}
+
+/** 将用户选择的本地图片居中裁剪为 160x160 正方形 JPEG DataURL（约 8KB） */
+export async function cropAvatarFile(file: File): Promise<string> {
+  const rawUrl = await new Promise<string>((resolve, reject) => {
+    const r = new FileReader()
+    r.onload = () => resolve(String(r.result))
+    r.onerror = () => reject(new Error('读取图片失败'))
+    r.readAsDataURL(file)
+  })
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const el = new Image()
+    el.onload = () => resolve(el)
+    el.onerror = () => reject(new Error('图片格式不支持'))
+    el.src = rawUrl
+  })
+  const size = 160
+  const side = Math.min(img.width, img.height)
+  const sx = Math.floor((img.width - side) / 2)
+  const sy = Math.floor((img.height - side) / 2)
+  const canvas = document.createElement('canvas')
+  canvas.width = size
+  canvas.height = size
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('浏览器不支持裁剪')
+  ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size)
+  return canvas.toDataURL('image/jpeg', 0.82)
+}

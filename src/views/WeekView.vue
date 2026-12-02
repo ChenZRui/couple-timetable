@@ -1,15 +1,18 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { mySettings, partnerView, state } from '../store'
-import { commonFree, coursesOn, dateOf, describeWeeks, maxWeek, weekOf, WEEKDAY_NAMES } from '../lib/schedule'
-import type { Course } from '../lib/types'
+import CourseEditor from '../components/CourseEditor.vue'
+import { deleteCourse, mySettings, partnerSettings, partnerView, recolorCourse, saveCourse, state } from '../store'
+import { COURSE_COLORS, commonFree, coursesOn, dateOf, describeWeeks, maxWeek, weekOf, WEEKDAY_NAMES } from '../lib/schedule'
+import type { Course, Period } from '../lib/types'
+import { guard } from '../ui'
 
 const ROW = 58
 const settings = mySettings
 const current = computed(() => weekOf(settings.value.termStart, new Date()))
 const week = ref(Math.max(1, current.value))
 const mode = ref<'me' | 'ta' | 'both'>(partnerView.value ? 'both' : 'me')
-const detail = ref<{ c: Course; who: string } | null>(null)
+const detail = ref<{ c: Course; side: 'me' | 'ta'; who: string; periods: Period[] } | null>(null)
+const editingCourse = ref<Course | null>(null)
 
 const periods = computed(() => settings.value.periods)
 const total = computed(() => Math.max(maxWeek(state.myCourses), maxWeek(partnerView.value?.courses ?? [])))
@@ -60,7 +63,35 @@ function freeBlocks(day: number) {
 }
 
 function open(b: Block) {
-  detail.value = { c: b.c, who: b.side === 'me' ? state.me.nickname || '我' : partnerView.value?.profile.nickname || 'TA' }
+  detail.value = {
+    c: b.c,
+    side: b.side,
+    who: b.side === 'me' ? state.me.nickname || '我' : partnerView.value?.profile.nickname || 'TA',
+    periods: b.side === 'me' ? mySettings.value.periods : partnerSettings.value.periods,
+  }
+}
+
+async function quickRecolor(color: string) {
+  if (!detail.value || detail.value.side !== 'me') return
+  const id = detail.value.c.id
+  detail.value.c.color = color
+  await guard(() => recolorCourse(id, color, true), '已换色 🎨')
+}
+
+function editFromDetail() {
+  if (!detail.value || detail.value.side !== 'me') return
+  editingCourse.value = detail.value.c
+  detail.value = null
+}
+
+async function onEditSave(c: Course, syncSameName: boolean) {
+  editingCourse.value = null
+  await guard(() => saveCourse(c, syncSameName), '已保存 ✨')
+}
+
+async function onEditRemove(id: string) {
+  editingCourse.value = null
+  await guard(() => deleteCourse(id), '已删除')
 }
 </script>
 
@@ -120,14 +151,36 @@ function open(b: Block) {
         <h2 style="margin: 4px 0 12px">{{ detail.c.name }}</h2>
         <div class="card">
           <div>🕐 {{ WEEKDAY_NAMES[detail.c.weekday - 1] }} 第 {{ detail.c.start }}-{{ detail.c.end }} 节
-            （{{ periods[detail.c.start - 1]?.start }} - {{ periods[detail.c.end - 1]?.end }}）</div>
+            （{{ detail.periods[detail.c.start - 1]?.start }} - {{ detail.periods[detail.c.end - 1]?.end }}）</div>
           <div style="margin-top: 6px">📍 {{ detail.c.room || '未填写教室' }}</div>
           <div style="margin-top: 6px">👩‍🏫 {{ detail.c.teacher || '未填写老师' }}</div>
           <div style="margin-top: 6px">🗓️ {{ describeWeeks(detail.c.weeks) }}</div>
         </div>
-        <button class="btn block ghost" @click="detail = null">关闭</button>
+        <div v-if="detail.side === 'me'" class="card">
+          <div class="muted" style="margin-bottom: 8px">🎨 快捷换颜色（同名课程同步更新）</div>
+          <div class="chips">
+            <button v-for="col in COURSE_COLORS" :key="col" class="cdot" :class="{ on: detail.c.color === col }" :style="{ background: col }" @click="quickRecolor(col)"></button>
+            <label class="cdot custom-cdot" :style="{ background: detail.c.color || '#ff8fab' }" title="自定义颜色">
+              <span>+</span>
+              <input type="color" :value="detail.c.color || '#ff8fab'" style="opacity: 0; position: absolute; inset: 0; cursor: pointer" @change="quickRecolor(($event.target as HTMLInputElement).value)" />
+            </label>
+          </div>
+        </div>
+        <div class="row">
+          <button v-if="detail.side === 'me'" class="btn grow" @click="editFromDetail">✏️ 编辑课程</button>
+          <button class="btn ghost grow" @click="detail = null">关闭</button>
+        </div>
       </div>
     </div>
+
+    <CourseEditor
+      v-if="editingCourse"
+      :course="editingCourse"
+      :period-count="mySettings.periods.length"
+      @save="onEditSave"
+      @remove="onEditRemove"
+      @close="editingCourse = null"
+    />
   </div>
 </template>
 
@@ -156,4 +209,7 @@ function open(b: Block) {
 .blk { position: absolute; border-radius: 7px; padding: 3px 4px; color: #fff; overflow: hidden; font-size: 11px; line-height: 1.25; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12); }
 .bn { font-weight: 700; word-break: break-all; }
 .br { opacity: 0.92; font-size: 10px; word-break: break-all; margin-top: 2px; }
+.cdot { width: 26px; height: 26px; border-radius: 50%; border: 2.5px solid #fff; box-shadow: 0 0 0 1px var(--line); }
+.cdot.on { box-shadow: 0 0 0 2px var(--text); transform: scale(1.1); }
+.custom-cdot { position: relative; display: inline-grid; place-items: center; color: #fff; font-weight: 800; font-size: 14px; overflow: hidden; }
 </style>

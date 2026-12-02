@@ -139,3 +139,47 @@ begin
   begin alter publication supabase_realtime add table public.couples; exception when duplicate_object then null; end;
 end $$;
 alter table public.courses replica identity full;
+
+-- ========== 云端高校适配规则表（可选，支持免发版新增/更新学校） ==========
+create table if not exists public.schools (
+  id text primary key,
+  name text not null,
+  short_name text,
+  province text,
+  adapter text not null default 'generic' check (adapter in ('emap', 'zf', 'qz', 'generic')),
+  url text not null,
+  host text,
+  periods jsonb,
+  custom_script text,
+  hint text,
+  enabled boolean not null default true,
+  updated_at timestamptz not null default now()
+);
+
+alter table public.schools enable row level security;
+drop policy if exists "schools public read" on public.schools;
+create policy "schools public read" on public.schools for select to authenticated, anon using (enabled = true);
+
+-- ========== 账号注销函数（清空当前用户课表、解除配对并删除档案） ==========
+create or replace function public.delete_my_account() returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null then raise exception '未登录'; end if;
+  perform public.leave_couple();
+  delete from public.courses where owner_id = auth.uid();
+  delete from public.profiles where id = auth.uid();
+end $$;
+grant execute on function public.delete_my_account to authenticated;
+
+-- ========== 应用内版本更新检查表（可选） ==========
+create table if not exists public.app_releases (
+  version_code int primary key,
+  version text not null,
+  download_url text not null default '',
+  notes text not null default '',
+  created_at timestamptz not null default now()
+);
+alter table public.app_releases enable row level security;
+drop policy if exists "releases public read" on public.app_releases;
+create policy "releases public read" on public.app_releases for select to authenticated, anon using (true);
+

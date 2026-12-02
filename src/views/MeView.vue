@@ -1,10 +1,16 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import AvatarBadge from '../components/AvatarBadge.vue'
 import {
-  anniversary, createCouple, getCloudConfig, joinCouple, leaveCouple, mySettings, partnerView, savePrefs,
-  setAnniversary, setCloudConfig, state, updateProfile,
+  anniversary, createCouple, deleteMyAccount, getCloudConfig, joinCouple, leaveCouple,
+  loginAccount, mySettings, partnerView, registerAccount, savePrefs, setAnniversary,
+  setCloudConfig, signOutAccount, state, updateAuxVerification, updateProfile,
 } from '../store'
 import { NUIST_DEFAULT_PERIODS, termStartFromCurrentWeek, weekOf } from '../lib/schedule'
+import { cropAvatarFile, isImageAvatar } from '../lib/avatars'
+import { requestPinHomeWidget } from '../lib/widget'
+import { refreshWidget } from '../main'
+import { APP_VERSION } from '../lib/version'
 import type { Period } from '../lib/types'
 import { guard, toast } from '../ui'
 
@@ -16,8 +22,10 @@ const THEMES = [
   { id: 'green', name: '薄荷绿', c: '#6fd3a8' },
   { id: 'peach', name: '蜜桃橘', c: '#ffab76' },
 ]
+const EMAIL_DOMAINS = ['@qq.com', '@foxmail.com', '@163.com', '@gmail.com']
 
 const nickname = ref(state.me.nickname)
+const avatarFileInput = ref<HTMLInputElement | null>(null)
 const code = ref('')
 const curWeek = ref(Math.max(1, weekOf(mySettings.value.termStart, new Date())))
 const periods = ref<Period[]>(mySettings.value.periods.map((p) => ({ ...p })))
@@ -28,13 +36,43 @@ const cloudUrl = ref(cfg?.url ?? '')
 const cloudKey = ref(cfg?.key ?? '')
 const annivInput = ref(anniversary.value ?? '')
 
+// 账号登录/注册 + 辅助验证
+const authSheet = ref<null | 'login' | 'register'>(null)
+const authAccount = ref('')
+const authPass = ref('')
+const keepGuestData = ref(true)
+const authBusy = ref(false)
+const auxOpen = ref(false)
+const auxWechat = ref(state.auth.auxWechat)
+const auxQQ = ref(state.auth.auxQQ)
+const auxEmail = ref(state.auth.auxEmail)
+
+// 桌面小组件引导窗口
+const widgetGuideOpen = ref(false)
+
 const paired = computed(() => !!state.couple)
+const isSignedIn = computed(() => state.mode === 'cloud' && !state.auth.isAnonymous && !!(state.auth.username || state.auth.email))
+const displayAccount = computed(() => state.auth.username || state.auth.email || '')
 
 function saveName() {
   if (nickname.value !== state.me.nickname) guard(() => updateProfile({ nickname: nickname.value.trim() }), '已保存')
 }
 function setAvatar(a: string) { guard(() => updateProfile({ avatar: a })) }
 function setTheme(t: string) { guard(() => updateProfile({ theme: t })) }
+
+async function onAvatarUpload(e: Event) {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  try {
+    const dataUrl = await cropAvatarFile(file)
+    await guard(() => updateProfile({ avatar: dataUrl }), '自定义头像已上传 ✨')
+  } catch (err) {
+    toast('头像处理失败：' + ((err as Error).message || err), 3500)
+  }
+}
+
 function applyWeek() {
   const ts = termStartFromCurrentWeek(Number(curWeek.value) || 1)
   guard(() => updateProfile({ termStart: ts }), `已设置：开学周一是 ${ts}`)
@@ -91,6 +129,86 @@ function clearCloud() {
   setCloudConfig(null)
   location.reload()
 }
+
+function openAuth(mode: 'login' | 'register') {
+  if (state.mode !== 'cloud') {
+    toast('请先在下方「云同步」配置 Supabase 后即可使用账号登录', 3500)
+    cloudOpen.value = true
+    return
+  }
+  authSheet.value = mode
+}
+function openAux() {
+  auxWechat.value = state.auth.auxWechat
+  auxQQ.value = state.auth.auxQQ
+  auxEmail.value = state.auth.auxEmail
+  auxOpen.value = true
+}
+function appendAuxEmailDomain(d: string) {
+  auxEmail.value = auxEmail.value.split('@')[0].trim() + d
+}
+async function saveAux() {
+  await guard(
+    () => updateAuxVerification({ auxWechat: auxWechat.value, auxQQ: auxQQ.value, auxEmail: auxEmail.value }),
+    '辅助验证信息已保存 🛡️',
+  )
+  auxOpen.value = false
+}
+
+async function submitAuth() {
+  const acc = authAccount.value.trim()
+  const pass = authPass.value
+  if (acc.length < 3) return toast('用户名至少 3 个字符')
+  if (pass.length < 6) return toast('密码至少 6 位')
+  authBusy.value = true
+  try {
+    if (authSheet.value === 'login') {
+      await loginAccount(acc, pass)
+      authSheet.value = null
+      authPass.value = ''
+      toast('登录成功，课表已同步 🎉')
+    } else {
+      const { needConfirm } = await registerAccount(acc, pass, keepGuestData.value)
+      authSheet.value = null
+      authPass.value = ''
+      toast(
+        needConfirm
+          ? '若使用用户名注册，请在 Supabase 关闭 Confirm email；若用邮箱请查收验证链接'
+          : '注册并登录成功 🎉',
+        5000,
+      )
+    }
+  } catch (e) {
+    toast((e as Error).message, 4200)
+  } finally {
+    authBusy.value = false
+  }
+}
+
+async function doSignOut() {
+  if (!confirm('退出登录后本机将切回游客状态，确定退出吗？')) return
+  await guard(() => signOutAccount(), '已退出登录')
+}
+async function doDeleteAccount() {
+  if (!confirm('确定注销账号吗？将清空你在云端的全部课表并解除配对，此操作不可恢复！')) return
+  await guard(() => deleteMyAccount(), '账号数据已清空')
+}
+
+async function pinWidget() {
+  refreshWidget()
+  const res = await requestPinHomeWidget()
+  if (res.supported && res.requested) {
+    toast('已向系统发起添加请求，请在弹窗中点“添加” ✨', 3500)
+  } else {
+    toast('当前系统桌面不支持一键添加，请按下方步骤手动添加', 3500)
+  }
+}
+
+function syncWidgetNow() {
+  refreshWidget()
+  toast('已立即同步最新课表到桌面小组件 🔄')
+}
+
 function toggleDemo() {
   state.prefs.demo = !state.prefs.demo
   savePrefs()
@@ -101,18 +219,68 @@ function toggleDemo() {
   <div class="page">
     <div class="page-title">我的</div>
 
+    <!-- 账号登录/注册 -->
+    <div class="card">
+      <div v-if="isSignedIn">
+        <div class="row between">
+          <div class="row grow">
+            <AvatarBadge :value="state.me.avatar" fallback="🐰" :size="48" />
+            <div class="grow">
+              <div class="auth-name">{{ state.me.nickname || displayAccount }} <span class="badge-ok">已登录</span></div>
+              <div class="muted">账号：{{ displayAccount }}</div>
+            </div>
+          </div>
+          <div class="row" style="gap: 6px">
+            <button class="btn ghost small" @click="doSignOut">退出</button>
+            <button class="btn danger small" @click="doDeleteAccount">注销</button>
+          </div>
+        </div>
+        <div class="aux-bar row between">
+          <div class="muted grow">
+            🛡️ 辅助验证：
+            <span v-if="state.auth.auxWechat || state.auth.auxQQ || state.auth.auxEmail">
+              {{ [state.auth.auxWechat && '微信', state.auth.auxQQ && 'QQ', state.auth.auxEmail && '邮箱'].filter(Boolean).join(' · ') }}
+            </span>
+            <span v-else>可绑定微信 / QQ / 各类邮箱</span>
+          </div>
+          <button class="btn ghost small" @click="openAux">管理</button>
+        </div>
+      </div>
+      <template v-else>
+        <div class="row between" style="margin-bottom: 10px">
+          <div class="row grow">
+            <AvatarBadge :value="state.me.avatar" fallback="🐰" :size="48" />
+            <div class="grow">
+              <div class="auth-name">{{ state.me.nickname || '未登录游客' }}</div>
+              <div class="muted">支持用户名+密码登录注册，换机不丢课表与配对</div>
+            </div>
+          </div>
+        </div>
+        <div class="row">
+          <button class="btn small grow" @click="openAuth('login')">🔑 账号登录</button>
+          <button class="btn ghost small grow" @click="openAuth('register')">✨ 注册账号</button>
+        </div>
+      </template>
+    </div>
+
+    <!-- 头像（保留第一版 16 个动物头像 + 上传自定义头像）与主题 -->
     <div class="card">
       <div class="row">
-        <span class="big-av">{{ state.me.avatar }}</span>
+        <AvatarBadge :value="state.me.avatar" fallback="🐰" :size="54" />
         <div class="field grow" style="margin: 0">
           <label>昵称</label>
           <input v-model="nickname" class="input" placeholder="给自己起个名字" @blur="saveName" />
         </div>
+        <button class="btn ghost small" style="margin-top: 18px" @click="avatarFileInput?.click()">📷 传头像</button>
+        <input ref="avatarFileInput" type="file" accept="image/*" style="display: none" @change="onAvatarUpload" />
+      </div>
+      <div v-if="isImageAvatar(state.me.avatar)" class="muted" style="margin-top: 8px">
+        当前使用自定义上传头像，点下方任意动物图标可随时切回：
       </div>
       <div class="avs">
         <button v-for="a in AVATARS" :key="a" class="av" :class="{ on: state.me.avatar === a }" @click="setAvatar(a)">{{ a }}</button>
       </div>
-      <div class="field" style="margin-top: 10px">
+      <div class="field" style="margin-top: 10px; margin-bottom: 0">
         <label>主题色</label>
         <div class="chips">
           <button v-for="t in THEMES" :key="t.id" class="chip" :class="{ on: state.me.theme === t.id }" :style="state.me.theme === t.id ? { background: t.c, borderColor: t.c } : {}" @click="setTheme(t.id)">{{ t.name }}</button>
@@ -127,7 +295,7 @@ function toggleDemo() {
       </template>
       <template v-else-if="paired">
         <div v-if="state.partner" class="row">
-          <span class="big-av">{{ state.partner.avatar || '🐻' }}</span>
+          <AvatarBadge :value="state.partner.avatar" fallback="🐻" :size="50" />
           <div class="grow"><b>{{ state.partner.nickname || 'TA' }}</b><div class="muted">已绑定，课表实时同步中</div></div>
         </div>
         <div v-else class="muted">等待 TA 输入配对码…</div>
@@ -145,12 +313,25 @@ function toggleDemo() {
           <button class="btn" @click="join">绑定</button>
         </div>
       </template>
-      <div class="field" style="margin-top: 12px">
+      <div class="field" style="margin-top: 12px; margin-bottom: 0">
         <label>纪念日（在一起的日子）</label>
         <div class="row">
           <input v-model="annivInput" type="date" class="input grow" />
           <button class="btn small" @click="saveAnniv">保存</button>
         </div>
+      </div>
+    </div>
+
+    <!-- 桌面小组件一键添加与引导 -->
+    <div class="card">
+      <div class="row between" style="margin-bottom: 6px">
+        <h3 style="margin: 0">📌 桌面小组件</h3>
+        <button class="btn ghost small" @click="widgetGuideOpen = true">添加引导</button>
+      </div>
+      <p class="muted" style="margin-top: 0">在手机/平板桌面直接查看今天待上的课与 TA 此刻上课状态。</p>
+      <div class="row">
+        <button class="btn small grow" @click="pinWidget">✨ 一键添加到桌面</button>
+        <button class="btn ghost small" @click="syncWidgetNow">🔄 刷新数据</button>
       </div>
     </div>
 
@@ -180,7 +361,7 @@ function toggleDemo() {
           <option :value="5">5 分钟</option><option :value="10">10 分钟</option><option :value="15">15 分钟</option><option :value="30">30 分钟</option>
         </select>
       </label>
-      <p class="muted">提醒在本机预约，TA 改了课表后需要你打开一次 App 才会更新。</p>
+      <p class="muted" style="margin-bottom: 0">提醒在本机预约，TA 改了课表后需要你打开一次 App 才会更新。</p>
     </div>
 
     <div class="card">
@@ -204,12 +385,81 @@ function toggleDemo() {
       </template>
     </div>
 
-    <p class="muted" style="text-align: center">恋爱课表 v0.1 · 给 {{ state.me.nickname || '你' }} 和 {{ partnerView?.profile.nickname || 'TA' }} 💗</p>
+    <p class="muted" style="text-align: center">恋爱课表 v{{ APP_VERSION }} · 给 {{ state.me.nickname || '你' }} 和 {{ partnerView?.profile.nickname || 'TA' }} 💗</p>
 
+    <!-- 账号登录/注册弹窗 -->
+    <div v-if="authSheet" class="sheet-mask" @click.self="authSheet = null">
+      <div class="sheet">
+        <div class="row between" style="margin-bottom: 12px">
+          <div class="seg">
+            <button :class="{ on: authSheet === 'login' }" @click="authSheet = 'login'">账号登录</button>
+            <button :class="{ on: authSheet === 'register' }" @click="authSheet = 'register'">注册账号</button>
+          </div>
+          <button class="btn ghost small" @click="authSheet = null">关闭</button>
+        </div>
+        <div class="field">
+          <label>用户名（也可直接填邮箱）</label>
+          <input v-model="authAccount" class="input" placeholder="如：xiaoming2026 或 123456@qq.com" />
+        </div>
+        <div class="field">
+          <label>密码（至少 6 位）</label>
+          <input v-model="authPass" type="password" class="input" placeholder="输入密码" />
+        </div>
+        <label v-if="authSheet === 'register' && state.auth.isAnonymous" class="row" style="margin-bottom: 10px; font-size: 13px">
+          <input v-model="keepGuestData" type="checkbox" />
+          <span>保留本机现有的课表、作息和情侣配对关系</span>
+        </label>
+        <p class="muted" style="margin-top: 0">注册登录后可在「辅助验证」里补充绑定微信、QQ 或各类邮箱。</p>
+        <button class="btn block" :disabled="authBusy" @click="submitAuth">
+          {{ authBusy ? '处理中…' : authSheet === 'login' ? '立即登录' : '完成注册' }}
+        </button>
+      </div>
+    </div>
+
+    <!-- 辅助验证弹窗 -->
+    <div v-if="auxOpen" class="sheet-mask" @click.self="auxOpen = false">
+      <div class="sheet">
+        <div class="row between" style="margin-bottom: 10px">
+          <h3 style="margin: 0">🛡️ 辅助验证方式</h3>
+          <button class="btn ghost small" @click="auxOpen = false">关闭</button>
+        </div>
+        <p class="muted">可自由绑定微信号、QQ 号或常用邮箱，用于账号核验与找回。</p>
+        <div class="field"><label>微信号</label><input v-model="auxWechat" class="input" placeholder="选填" /></div>
+        <div class="field"><label>QQ 号</label><input v-model="auxQQ" class="input" inputmode="numeric" placeholder="选填" /></div>
+        <div class="field">
+          <label>辅助邮箱（QQ / 163 / Foxmail / Gmail）</label>
+          <input v-model="auxEmail" type="email" class="input" placeholder="选填，如 123456@qq.com" />
+          <div class="chips" style="margin-top: 4px">
+            <button v-for="d in EMAIL_DOMAINS" :key="d" type="button" class="chip" @click="appendAuxEmailDomain(d)">{{ d }}</button>
+          </div>
+        </div>
+        <button class="btn block" style="margin-top: 8px" @click="saveAux">保存辅助验证</button>
+      </div>
+    </div>
+
+    <!-- 桌面小组件添加引导弹窗 -->
+    <div v-if="widgetGuideOpen" class="sheet-mask" @click.self="widgetGuideOpen = false">
+      <div class="sheet">
+        <div class="row between" style="margin-bottom: 10px">
+          <h3 style="margin: 0">📌 如何添加桌面小组件</h3>
+          <button class="btn ghost small" @click="widgetGuideOpen = false">关闭</button>
+        </div>
+        <button class="btn block" style="margin-bottom: 12px" @click="pinWidget">✨ 点此尝试一键添加到桌面</button>
+        <div class="card">
+          <div class="guide-item"><b>小米 / 澎湃 OS（含小米平板）</b><div class="muted">桌面双指捏合 → 添加小部件 → 划到最底部点「<b>支持安卓小部件 / 传统小部件</b>」→ 找到「恋爱课表」。</div></div>
+          <div class="guide-item"><b>华为 / 荣耀（HarmonyOS / MagicOS）</b><div class="muted">桌面双指捏合 → 服务卡片 → 划到底部点「<b>窗口小工具</b>」→ 找到「恋爱课表」。</div></div>
+          <div class="guide-item"><b>OPPO / 一加 / vivo / iQOO</b><div class="muted">桌面长按空白处 → 插件/原子组件 → 底部「<b>安卓插件 / 经典小组件</b>」→ 选择「恋爱课表」。</div></div>
+          <div class="guide-item"><b>数据没刷新？</b><div class="muted">点「🔄 刷新数据」或在系统电池设置里允许「恋爱课表」后台自启动，即可定时自动更新。</div></div>
+        </div>
+        <button class="btn ghost block" @click="widgetGuideOpen = false">我知道了</button>
+      </div>
+    </div>
+
+    <!-- 作息时间弹窗 -->
     <div v-if="periodsOpen" class="sheet-mask" @click.self="periodsOpen = false">
       <div class="sheet">
         <div class="row between"><h3 style="margin: 0">作息时间</h3><button class="btn ghost small" @click="resetPeriods">恢复南信大默认</button></div>
-        <p class="muted">默认值来自网络资料，可能和实际不一样，请对照学校作息表修改。</p>
+        <p class="muted">默认值来自南信大作息表，其他学校可对照本校作息自由修改。</p>
         <div v-for="(p, i) in periods" :key="i" class="row prow">
           <b class="pidx">第{{ i + 1 }}节</b>
           <input v-model="p.start" type="time" class="input" />
@@ -228,7 +478,9 @@ function toggleDemo() {
 </template>
 
 <style scoped>
-.big-av { width: 52px; height: 52px; border-radius: 50%; background: var(--soft); display: grid; place-items: center; font-size: 30px; flex: none; }
+.auth-name { font-weight: 700; font-size: 16px; display: flex; align-items: center; gap: 6px; }
+.badge-ok { font-size: 11px; color: #2b9b64; background: #e6f9f0; padding: 1px 7px; border-radius: 999px; font-weight: 600; }
+.aux-bar { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); }
 .avs { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; margin-top: 12px; }
 .av { border: 2px solid transparent; background: var(--bg); border-radius: 12px; font-size: 22px; padding: 4px 0; }
 .av.on { border-color: var(--c1); background: var(--soft); }
@@ -238,4 +490,6 @@ function toggleDemo() {
 .prow { margin-bottom: 8px; gap: 6px; }
 .prow .pidx { width: 52px; flex: none; white-space: nowrap; font-size: 13px; }
 .prow .input { padding: 6px; }
+.guide-item { padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+.guide-item:last-child { border-bottom: none; padding-bottom: 0; }
 </style>

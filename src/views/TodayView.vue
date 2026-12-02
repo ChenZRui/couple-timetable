@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import AvatarBadge from '../components/AvatarBadge.vue'
 import { anniversary, mySettings, partnerSettings, partnerView, state } from '../store'
 import { useNow } from '../composables'
 import {
@@ -80,9 +81,9 @@ const greeting = computed(() => {
   <div class="page">
     <div class="hero">
       <div class="avatars">
-        <span class="av">{{ me.avatar }}</span>
+        <AvatarBadge :value="me.avatar" fallback="🐰" :size="48" />
         <span class="heart">💗</span>
-        <span class="av">{{ ta?.avatar ?? '❔' }}</span>
+        <AvatarBadge :value="ta?.avatar" fallback="❔" :size="48" />
       </div>
       <div class="hero-text">
         <div class="hi">{{ greeting }}，{{ me.name }}</div>
@@ -100,7 +101,10 @@ const greeting = computed(() => {
 
     <div class="status-grid">
       <div v-for="s in [me, ta].filter(Boolean) as Side[]" :key="s.name" class="card status" :style="{ '--accent': s.color }">
-        <div class="who">{{ s.avatar }} {{ s.name }}</div>
+        <div class="who">
+          <AvatarBadge :value="s.avatar" :size="20" />
+          <span>{{ s.name }}</span>
+        </div>
         <div class="big">{{ statusText(s.status).big }}</div>
         <div class="muted">{{ statusText(s.status).small }}</div>
       </div>
@@ -142,7 +146,7 @@ const greeting = computed(() => {
 .days { margin-top: 6px; font-size: 13px; background: rgba(255, 255, 255, 0.22); display: inline-block; padding: 2px 10px; border-radius: 10px; }
 .status-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .status { border-top: 4px solid var(--accent); margin-bottom: 12px; }
-.who { font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+.who { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
 .big { font-weight: 700; font-size: 15px; margin-bottom: 4px; line-height: 1.35; }
 .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .col-title { font-weight: 700; font-size: 13px; margin-bottom: 6px; }

@@ -1,6 +1,8 @@
 import { reactive, computed } from 'vue'
 import { createClient, type SupabaseClient, type RealtimeChannel } from '@supabase/supabase-js'
 import type { Course, Couple, Period, Profile, ScheduleSettings } from './lib/types'
+import type { SchoolConfig } from './lib/adapters'
+import { loadCachedSchools, syncCloudSchools } from './lib/schools'
 import { NUIST_DEFAULT_PERIODS, colorFor, termStartFromCurrentWeek, uid } from './lib/schedule'
 import { demoCourses, demoPartnerCourses } from './lib/demo'
 
@@ -17,11 +19,20 @@ export interface AppState {
   mode: 'cloud' | 'local'
   syncing: boolean
   error: string
+  auth: {
+    email: string | null
+    username: string | null
+    isAnonymous: boolean
+    auxWechat: string
+    auxQQ: string
+    auxEmail: string
+  }
   me: Profile
   partner: Profile | null
   couple: Couple | null
   myCourses: Course[]
   partnerCourses: Course[]
+  schools: SchoolConfig[]
   /** 本地专用偏好 */
   prefs: { notifyEnd: boolean; notifyStart: boolean; startAhead: number; demo: boolean; anniversary: string | null }
 }
@@ -43,11 +54,13 @@ export const state = reactive<AppState>({
   mode: 'local',
   syncing: false,
   error: '',
+  auth: { email: null, username: null, isAnonymous: true, auxWechat: '', auxQQ: '', auxEmail: '' },
   me: defaultProfile(),
   partner: null,
   couple: null,
   myCourses: [],
   partnerCourses: [],
+  schools: loadCachedSchools(),
   prefs: { notifyEnd: true, notifyStart: true, startAhead: 10, demo: true, anniversary: null },
 })
 
@@ -226,6 +239,9 @@ export async function init() {
     }
     await reload()
     subscribe()
+    syncCloudSchools(sb).then((list) => {
+      state.schools = list
+    }).catch(() => {})
   } catch (e) {
     state.error = '云端连接失败：' + ((e as Error).message || e) + '（已使用本地缓存）'
   }
@@ -238,9 +254,33 @@ export async function reload() {
     const { data: u } = await sb.auth.getUser()
     const me = u.user?.id
     if (!me) return
-    const p = await sb.from('profiles').select('*').eq('id', me).single()
+    const meta = (u.user?.user_metadata || {}) as Record<string, string>
+    const rawEmail = u.user?.email ?? null
+    const isSynth = !!rawEmail && rawEmail.endsWith('@u.coupletimetable.app')
+    state.auth = {
+      email: isSynth ? null : rawEmail,
+      username: meta.username || (isSynth ? rawEmail!.split('@')[0] : null),
+      isAnonymous: u.user?.is_anonymous ?? (!rawEmail && !meta.username),
+      auxWechat: meta.aux_wechat || '',
+      auxQQ: meta.aux_qq || '',
+      auxEmail: meta.aux_email || (!isSynth && rawEmail ? rawEmail : ''),
+    }
+    const p = await sb.from('profiles').select('*').eq('id', me).maybeSingle()
     if (p.error) fail(p.error)
-    state.me = rowToProfile(p.data)
+    if (!p.data) {
+      const ins = await sb.from('profiles').insert({
+        id: me,
+        nickname: '',
+        avatar: '🐰',
+        theme: 'pink',
+        term_start: termStartFromCurrentWeek(13),
+        periods: NUIST_DEFAULT_PERIODS,
+      }).select('*').single()
+      if (ins.error) fail(ins.error)
+      state.me = rowToProfile(ins.data)
+    } else {
+      state.me = rowToProfile(p.data)
+    }
     const mc = await sb.from('courses').select('*').eq('owner_id', me)
     if (mc.error) fail(mc.error)
     state.myCourses = mc.data.map(rowToCourse)
@@ -312,14 +352,39 @@ export async function replaceMyCourses(list: Course[]) {
   }
 }
 
-export async function saveCourse(c: Course) {
+export async function saveCourse(c: Course, syncSameNameColor = false) {
   state.prefs.demo = false
   const i = state.myCourses.findIndex((x) => x.id === c.id)
   if (i >= 0) state.myCourses.splice(i, 1, c)
   else state.myCourses.push(c)
+  const affected: Course[] = [c]
+  if (syncSameNameColor && c.color) {
+    for (const item of state.myCourses) {
+      if (item.id !== c.id && item.name === c.name && item.color !== c.color) {
+        item.color = c.color
+        affected.push(item)
+      }
+    }
+  }
   emit()
   if (!sb) return
-  const r = await sb.from('courses').upsert(courseToRow(c, state.me.id))
+  const r = await sb.from('courses').upsert(affected.map((item) => courseToRow(item, state.me.id)))
+  if (r.error) fail(r.error)
+}
+
+export async function recolorCourse(id: string, color: string, syncSameName = true) {
+  const target = state.myCourses.find((x) => x.id === id)
+  if (!target) return
+  const affected: Course[] = []
+  for (const item of state.myCourses) {
+    if (item.id === id || (syncSameName && item.name === target.name)) {
+      item.color = color
+      affected.push(item)
+    }
+  }
+  emit()
+  if (!sb || !affected.length) return
+  const r = await sb.from('courses').upsert(affected.map((item) => courseToRow(item, state.me.id)))
   if (r.error) fail(r.error)
 }
 
@@ -353,6 +418,99 @@ export async function leaveCouple() {
   const r = await needCloud().rpc('leave_couple')
   if (r.error) fail(r.error)
   await reload()
+}
+
+export function accountToAuthEmail(account: string): { authEmail: string; username: string | null } {
+  const clean = account.trim()
+  if (clean.includes('@')) return { authEmail: clean.toLowerCase(), username: null }
+  const lower = clean.toLowerCase()
+  const safe = /^[a-z0-9._-]{3,32}$/.test(lower)
+    ? lower
+    : 'u_' + Array.from(new TextEncoder().encode(clean)).map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 48)
+  return { authEmail: `${safe}@u.coupletimetable.app`, username: clean }
+}
+
+export async function registerAccount(
+  account: string,
+  password: string,
+  keepGuestData: boolean,
+): Promise<{ needConfirm: boolean }> {
+  const client = needCloud()
+  const { authEmail, username } = accountToAuthEmail(account)
+  const data = username ? { username } : {}
+  if (keepGuestData && state.auth.isAnonymous) {
+    const r = await client.auth.updateUser({ email: authEmail, password, data })
+    if (r.error) fail(r.error)
+    const u = r.data.user
+    const needConfirm = !u?.email || (!!u.new_email && u.email !== authEmail)
+    if (!needConfirm) {
+      if (username && !state.me.nickname) await updateProfile({ nickname: username }).catch(() => {})
+      await reload()
+    }
+    return { needConfirm }
+  }
+  const r = await client.auth.signUp({ email: authEmail, password, options: { data } })
+  if (r.error) fail(r.error)
+  const needConfirm = !r.data.session
+  if (!needConfirm) {
+    await reload()
+    subscribe()
+    if (username && !state.me.nickname) await updateProfile({ nickname: username }).catch(() => {})
+  }
+  return { needConfirm }
+}
+
+export async function loginAccount(account: string, password: string): Promise<void> {
+  const client = needCloud()
+  const { authEmail } = accountToAuthEmail(account)
+  const r = await client.auth.signInWithPassword({ email: authEmail, password })
+  if (r.error) fail(r.error)
+  await reload()
+  subscribe()
+}
+
+export async function updateAuxVerification(patch: { auxWechat?: string; auxQQ?: string; auxEmail?: string }): Promise<void> {
+  const client = needCloud()
+  const data = {
+    aux_wechat: (patch.auxWechat ?? state.auth.auxWechat).trim(),
+    aux_qq: (patch.auxQQ ?? state.auth.auxQQ).trim(),
+    aux_email: (patch.auxEmail ?? state.auth.auxEmail).trim(),
+  }
+  const r = await client.auth.updateUser({ data })
+  if (r.error) fail(r.error)
+  state.auth.auxWechat = data.aux_wechat
+  state.auth.auxQQ = data.aux_qq
+  state.auth.auxEmail = data.aux_email
+}
+
+export async function signOutAccount(): Promise<void> {
+  const client = needCloud()
+  channel?.unsubscribe()
+  await client.auth.signOut()
+  localStorage.removeItem(CACHE_KEY)
+  state.me = defaultProfile()
+  state.partner = null
+  state.couple = null
+  state.myCourses = []
+  state.partnerCourses = []
+  state.auth = { email: null, username: null, isAnonymous: true, auxWechat: '', auxQQ: '', auxEmail: '' }
+  const anon = await client.auth.signInAnonymously()
+  if (!anon.error && anon.data.user) {
+    await reload()
+    subscribe()
+  }
+}
+
+export async function deleteMyAccount(): Promise<void> {
+  const client = needCloud()
+  if (state.couple) {
+    try { await client.rpc('leave_couple') } catch { /* ignore */ }
+  }
+  const rpc = await client.rpc('delete_my_account')
+  if (rpc.error) {
+    await client.from('courses').delete().eq('owner_id', state.me.id)
+  }
+  await signOutAccount()
 }
 
 export async function setAnniversary(date: string | null) {

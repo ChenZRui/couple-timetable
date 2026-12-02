@@ -4,6 +4,9 @@ import {
   termStartFromCurrentWeek, weekOf, NUIST_DEFAULT_PERIODS,
 } from '../src/lib/schedule'
 import { INJECT_SCRIPT, parseEmapPeriods, parseEmapRows, parseTimePlaceText } from '../src/lib/nuist'
+import { buildInjectScript, parseAdapterPayload, parseAnyPastedJson, parseQzOrGenericRows, parseZfRows } from '../src/lib/adapters'
+import { BUILTIN_SCHOOLS, searchSchools } from '../src/lib/schools'
+import { buildWidgetSnapshot } from '../src/lib/widget'
 import type { Course } from '../src/lib/types'
 
 describe('周次解析', () => {
@@ -91,5 +94,30 @@ describe('状态与空闲', () => {
   it('共同空闲', () => {
     const b = [mk({ start: 3, end: 4 })]
     expect(commonFree(cs, b, 1, 1, 11)).toEqual([{ start: 5, end: 5 }, { start: 8, end: 11 }])
+  })
+})
+
+describe('多高校适配器、学校库与小组件快照', () => {
+  it('四类适配器注入脚本语法均合法', () => {
+    for (const adapter of ['emap', 'zf', 'qz', 'generic'] as const) {
+      const code = buildInjectScript({ id: adapter, name: adapter, adapter, url: 'https://example.edu.cn' })
+      expect(() => new Function(code)).not.toThrow()
+    }
+  })
+  it('正方 / 强智解析与搜索', () => {
+    expect(parseZfRows([{ kcmc: '数据结构', xqj: '2', jcs: '1-2', zcd: '1-8周(单)' }])[0].weeks).toEqual([1, 3, 5, 7])
+    expect(parseQzOrGenericRows([{ name: 'OS', weeksText: '1-2周[03-04节]', weekday: 3, start: 1, end: 2 }])[0].start).toBe(3)
+    expect(parseAnyPastedJson(JSON.stringify({ kbList: [{ kcmc: '计网', xqj: '1', jcs: '3-4', zcd: '1-2周' }] })).courses).toHaveLength(1)
+    expect(parseAdapterPayload({ type: 'result', rows: [{ kcmc: '编译', xqj: '4', jcs: '5-6', zcd: '1-2周' }] }, 'emap').courses[0].name).toBe('编译')
+    expect(searchSchools(BUILTIN_SCHOOLS, '南信大')[0].id).toBe('nuist')
+  })
+  it('桌面小组件快照', () => {
+    const snap = buildWidgetSnapshot({
+      meName: '我', meAvatar: '🐰',
+      meSettings: { termStart: '2026-09-07', periods: NUIST_DEFAULT_PERIODS },
+      meCourses: [mk({ name: '高数', room: '明德101' })],
+      partner: null,
+    })
+    expect(snap.meCourses[0].name).toBe('高数')
   })
 })
