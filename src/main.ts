@@ -6,7 +6,7 @@ import TodayView from './views/TodayView.vue'
 import WeekView from './views/WeekView.vue'
 import CoursesView from './views/CoursesView.vue'
 import MeView from './views/MeView.vue'
-import { init, mySettings, onDataChanged, partnerSettings, partnerView, pinnedMilestone, reload, state } from './store'
+import { checkLatestRelease, init, mySettings, onDataChanged, partnerSettings, partnerView, pinnedMilestone, reload, state } from './store'
 import { buildReminders, scheduleReminders } from './lib/notify'
 import { buildWidgetSnapshot, renderAvatarPngBase64, syncHomeWidget } from './lib/widget'
 import { isImageAvatar } from './lib/avatars'
@@ -76,5 +76,14 @@ init().then(refreshAll)
 
 CapApp.addListener('resume', () => {
   reload().catch(() => {})
+  checkLatestRelease(false).catch(() => {})
   refreshAll()
 }).catch(() => {})
+
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) {
+      checkLatestRelease(false).catch(() => {})
+    }
+  })
+}

@@ -6,6 +6,7 @@ interface WidgetBridgePlugin {
   sync(options: { payload: string }): Promise<void>
   requestPin(): Promise<{ supported: boolean; requested: boolean }>
   openMail(options: { to: string; subject: string; body: string }): Promise<{ opened: boolean }>
+  openUrl(options: { url: string }): Promise<{ opened: boolean }>
 }
 
 const WidgetBridge = registerPlugin<WidgetBridgePlugin>('WidgetBridge')
@@ -148,6 +149,23 @@ export async function openNativeMail(to: string, subject: string, body: string):
     const a = document.createElement('a')
     a.href = href
     a.click()
+    return true
+  }
+  return false
+}
+
+export async function openExternalUrl(url: string): Promise<boolean> {
+  if (!url) return false
+  if (Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android') {
+    try {
+      const res = await WidgetBridge.openUrl({ url })
+      if (res.opened) return true
+    } catch {
+      /* fallback below */
+    }
+  }
+  if (typeof window !== 'undefined') {
+    window.open(url, '_blank')
     return true
   }
   return false

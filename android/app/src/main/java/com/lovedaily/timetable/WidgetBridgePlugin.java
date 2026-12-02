@@ -75,4 +75,25 @@ public class WidgetBridgePlugin extends Plugin {
         ret.put("opened", false);
         call.resolve(ret);
     }
+
+    @PluginMethod
+    public void openUrl(PluginCall call) {
+        JSObject ret = new JSObject();
+        Context ctx = getContext();
+        String url = call.getString("url", "");
+        if (ctx != null && url != null && !url.trim().isEmpty()) {
+            try {
+                Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url.trim()));
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(intent);
+                ret.put("opened", true);
+                call.resolve(ret);
+                return;
+            } catch (Exception ignored) {
+                // fallback below
+            }
+        }
+        ret.put("opened", false);
+        call.resolve(ret);
+    }
 }

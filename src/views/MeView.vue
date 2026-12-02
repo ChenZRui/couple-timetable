@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import AvatarBadge from '../components/AvatarBadge.vue'
 import {
   checkLatestRelease, createCouple, deleteMyAccount, getCloudConfig, joinCouple, leaveCouple,
-  loginAccount, milestones, mySettings, partnerView, pinnedMilestone, registerAccount,
+  loginAccount, milestones, mySettings, openUpdateModal, partnerView, pinnedMilestone, registerAccount,
   saveMilestones, savePrefs, setCloudConfig, setPinnedMilestone, signOutAccount, state,
   submitFeedback, updateProfile,
 } from '../store'
@@ -491,6 +491,9 @@ async function onSubmitFeedback() {
     <p class="muted" style="text-align: center">
       恋爱课表 v{{ APP_VERSION }} · 给 {{ state.me.nickname || '你' }} 和 {{ partnerView?.profile.nickname || 'TA' }} 💗
       <br />
+      <button v-if="state.latestRelease" class="link-btn" style="font-weight: 700; margin-right: 10px" @click="openUpdateModal">
+        ✨ 发现新版本 v{{ state.latestRelease.version }}
+      </button>
       <button class="link-btn" @click="checkUpdate">检查更新</button>
     </p>
 

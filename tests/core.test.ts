@@ -8,6 +8,7 @@ import { buildInjectScript, parseAdapterPayload, parseAnyPastedJson, parseQzOrGe
 import { BUILTIN_SCHOOLS, searchSchools } from '../src/lib/schools'
 import { buildWidgetSnapshot } from '../src/lib/widget'
 import { FEEDBACK_EMAIL, formatFeedbackMail } from '../src/lib/feedback'
+import { SNOOZE_DURATION_MS, shouldShowUpdateModal } from '../src/lib/updater'
 import type { Course } from '../src/lib/types'
 
 describe('周次解析', () => {
@@ -139,5 +140,25 @@ describe('多高校适配器、学校库与小组件快照', () => {
     expect(mail.subject).toContain('桌面组件/界面')
     expect(mail.body).toContain('桌面小组件希望能看明天的课')
     expect(mail.body).toContain('zhangchenrui0423')
+  })
+})
+
+describe('应用内版本更新提醒', () => {
+  const rel = { versionCode: 12, version: '2.0.7', downloadUrl: 'https://example.com/app.apk', notes: '更新', forceUpdate: false }
+  const now = 1_700_000_000_000
+
+  it('同版本或旧版本不弹窗，新版无冷静期弹窗', () => {
+    expect(shouldShowUpdateModal({ currentCode: 12, release: rel, snooze: null, manual: false, now })).toBe(false)
+    expect(shouldShowUpdateModal({ currentCode: 13, release: rel, snooze: null, manual: true, now })).toBe(false)
+    expect(shouldShowUpdateModal({ currentCode: 11, release: rel, snooze: null, manual: false, now })).toBe(true)
+  })
+
+  it('选择稍后更新后 12 小时内自动不打扰，手动/到期/更高版本/强制更新立即弹窗', () => {
+    const snooze = { versionCode: 12, until: now + SNOOZE_DURATION_MS }
+    expect(shouldShowUpdateModal({ currentCode: 11, release: rel, snooze, manual: false, now: now + 1000 })).toBe(false)
+    expect(shouldShowUpdateModal({ currentCode: 11, release: rel, snooze, manual: true, now: now + 1000 })).toBe(true)
+    expect(shouldShowUpdateModal({ currentCode: 11, release: rel, snooze, manual: false, now: now + SNOOZE_DURATION_MS })).toBe(true)
+    expect(shouldShowUpdateModal({ currentCode: 11, release: { ...rel, versionCode: 13, version: '2.0.8' }, snooze, manual: false, now: now + 1000 })).toBe(true)
+    expect(shouldShowUpdateModal({ currentCode: 11, release: { ...rel, forceUpdate: true }, snooze, manual: false, now: now + 1000 })).toBe(true)
   })
 })
