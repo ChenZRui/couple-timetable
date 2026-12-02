@@ -33,9 +33,6 @@ export interface AppState {
     email: string | null
     username: string | null
     isAnonymous: boolean
-    auxWechat: string
-    auxQQ: string
-    auxEmail: string
   }
   me: Profile
   partner: Profile | null
@@ -95,7 +92,7 @@ export const state = reactive<AppState>({
   mode: 'local',
   syncing: false,
   error: '',
-  auth: { email: null, username: null, isAnonymous: true, auxWechat: '', auxQQ: '', auxEmail: '' },
+  auth: { email: null, username: null, isAnonymous: true },
   me: defaultProfile(),
   partner: null,
   couple: null,
@@ -319,9 +316,6 @@ export async function reload() {
       email: isSynth ? null : rawEmail,
       username: meta.username || (isSynth ? rawEmail!.split('@')[0] : null),
       isAnonymous: u.user?.is_anonymous ?? (!rawEmail && !meta.username),
-      auxWechat: meta.aux_wechat || '',
-      auxQQ: meta.aux_qq || '',
-      auxEmail: meta.aux_email || (!isSynth && rawEmail ? rawEmail : ''),
     }
     const p = await sb.from('profiles').select('*').eq('id', me).maybeSingle()
     if (p.error) fail(p.error)
@@ -565,20 +559,6 @@ export async function loginAccount(account: string, password: string): Promise<v
   subscribe()
 }
 
-export async function updateAuxVerification(patch: { auxWechat?: string; auxQQ?: string; auxEmail?: string }): Promise<void> {
-  const client = needCloud()
-  const data = {
-    aux_wechat: (patch.auxWechat ?? state.auth.auxWechat).trim(),
-    aux_qq: (patch.auxQQ ?? state.auth.auxQQ).trim(),
-    aux_email: (patch.auxEmail ?? state.auth.auxEmail).trim(),
-  }
-  const r = await client.auth.updateUser({ data })
-  if (r.error) fail(r.error)
-  state.auth.auxWechat = data.aux_wechat
-  state.auth.auxQQ = data.aux_qq
-  state.auth.auxEmail = data.aux_email
-}
-
 export async function signOutAccount(): Promise<void> {
   const client = needCloud()
   channel?.unsubscribe()
@@ -589,7 +569,7 @@ export async function signOutAccount(): Promise<void> {
   state.couple = null
   state.myCourses = []
   state.partnerCourses = []
-  state.auth = { email: null, username: null, isAnonymous: true, auxWechat: '', auxQQ: '', auxEmail: '' }
+  state.auth = { email: null, username: null, isAnonymous: true }
   const anon = await client.auth.signInAnonymously()
   if (!anon.error && anon.data.user) {
     await reload()

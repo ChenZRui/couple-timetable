@@ -5,7 +5,7 @@ import {
   checkLatestRelease, createCouple, deleteMyAccount, getCloudConfig, joinCouple, leaveCouple,
   loginAccount, milestones, mySettings, partnerView, pinnedMilestone, registerAccount,
   saveMilestones, savePrefs, setCloudConfig, setPinnedMilestone, signOutAccount, state,
-  updateAuxVerification, updateProfile,
+  updateProfile,
 } from '../store'
 import { NUIST_DEFAULT_PERIODS, termStartFromCurrentWeek, uid, weekOf } from '../lib/schedule'
 import { cropAvatarFile, isImageAvatar, resolveAvatarSrc } from '../lib/avatars'
@@ -23,7 +23,6 @@ const THEMES = [
   { id: 'green', name: '薄荷绿', c: '#6fd3a8' },
   { id: 'peach', name: '蜜桃橘', c: '#ffab76' },
 ]
-const EMAIL_DOMAINS = ['@qq.com', '@foxmail.com', '@163.com', '@gmail.com']
 
 const nickname = ref(state.me.nickname)
 const avatarFileInput = ref<HTMLInputElement | null>(null)
@@ -41,16 +40,12 @@ const addingMilestone = ref(false)
 const newMsTitle = ref('')
 const newMsDate = ref('')
 
-// 账号登录/注册 + 辅助验证
+// 账号登录/注册
 const authSheet = ref<null | 'login' | 'register'>(null)
 const authAccount = ref('')
 const authPass = ref('')
 const keepGuestData = ref(true)
 const authBusy = ref(false)
-const auxOpen = ref(false)
-const auxWechat = ref(state.auth.auxWechat)
-const auxQQ = ref(state.auth.auxQQ)
-const auxEmail = ref(state.auth.auxEmail)
 
 // 桌面小组件引导窗口
 const widgetGuideOpen = ref(false)
@@ -172,22 +167,6 @@ function openAuth(mode: 'login' | 'register') {
   }
   authSheet.value = mode
 }
-function openAux() {
-  auxWechat.value = state.auth.auxWechat
-  auxQQ.value = state.auth.auxQQ
-  auxEmail.value = state.auth.auxEmail
-  auxOpen.value = true
-}
-function appendAuxEmailDomain(d: string) {
-  auxEmail.value = auxEmail.value.split('@')[0].trim() + d
-}
-async function saveAux() {
-  await guard(
-    () => updateAuxVerification({ auxWechat: auxWechat.value, auxQQ: auxQQ.value, auxEmail: auxEmail.value }),
-    '辅助验证信息已保存 🛡️',
-  )
-  auxOpen.value = false
-}
 
 async function submitAuth() {
   const acc = authAccount.value.trim()
@@ -260,29 +239,17 @@ function toggleDemo() {
 
     <!-- 账号登录/注册 -->
     <div class="card">
-      <div v-if="isSignedIn">
-        <div class="row between">
-          <div class="row grow">
-            <AvatarBadge :value="state.me.avatar" fallback="🐰" :size="48" />
-            <div class="grow">
-              <div class="auth-name">{{ state.me.nickname || displayAccount }} <span class="badge-ok">已登录</span></div>
-              <div class="muted">账号：{{ displayAccount }}</div>
-            </div>
-          </div>
-          <div class="row" style="gap: 6px">
-            <button class="btn ghost small" @click="doSignOut">退出</button>
-            <button class="btn danger small" @click="doDeleteAccount">注销</button>
+      <div v-if="isSignedIn" class="row between">
+        <div class="row grow">
+          <AvatarBadge :value="state.me.avatar" fallback="🐰" :size="48" />
+          <div class="grow">
+            <div class="auth-name">{{ state.me.nickname || displayAccount }} <span class="badge-ok">已登录</span></div>
+            <div class="muted">账号：{{ displayAccount }}</div>
           </div>
         </div>
-        <div class="aux-bar row between">
-          <div class="muted grow">
-            🛡️ 辅助验证：
-            <span v-if="state.auth.auxWechat || state.auth.auxQQ || state.auth.auxEmail">
-              {{ [state.auth.auxWechat && '微信', state.auth.auxQQ && 'QQ', state.auth.auxEmail && '邮箱'].filter(Boolean).join(' · ') }}
-            </span>
-            <span v-else>可绑定微信 / QQ / 各类邮箱</span>
-          </div>
-          <button class="btn ghost small" @click="openAux">管理</button>
+        <div class="row" style="gap: 6px">
+          <button class="btn ghost small" @click="doSignOut">退出</button>
+          <button class="btn danger small" @click="doDeleteAccount">注销</button>
         </div>
       </div>
       <template v-else>
@@ -476,31 +443,9 @@ function toggleDemo() {
           <input v-model="keepGuestData" type="checkbox" />
           <span>保留本机现有的课表、作息和情侣配对关系</span>
         </label>
-        <p class="muted" style="margin-top: 0">注册登录后可在「辅助验证」里补充绑定微信、QQ 或各类邮箱。</p>
         <button class="btn block" :disabled="authBusy" @click="submitAuth">
           {{ authBusy ? '处理中…' : authSheet === 'login' ? '立即登录' : '完成注册' }}
         </button>
-      </div>
-    </div>
-
-    <!-- 辅助验证弹窗 -->
-    <div v-if="auxOpen" class="sheet-mask" @click.self="auxOpen = false">
-      <div class="sheet">
-        <div class="row between" style="margin-bottom: 10px">
-          <h3 style="margin: 0">🛡️ 辅助验证方式</h3>
-          <button class="btn ghost small" @click="auxOpen = false">关闭</button>
-        </div>
-        <p class="muted">可自由绑定微信号、QQ 号或常用邮箱，用于账号核验与找回。</p>
-        <div class="field"><label>微信号</label><input v-model="auxWechat" class="input" placeholder="选填" /></div>
-        <div class="field"><label>QQ 号</label><input v-model="auxQQ" class="input" inputmode="numeric" placeholder="选填" /></div>
-        <div class="field">
-          <label>辅助邮箱（QQ / 163 / Foxmail / Gmail）</label>
-          <input v-model="auxEmail" type="email" class="input" placeholder="选填，如 123456@qq.com" />
-          <div class="chips" style="margin-top: 4px">
-            <button v-for="d in EMAIL_DOMAINS" :key="d" type="button" class="chip" @click="appendAuxEmailDomain(d)">{{ d }}</button>
-          </div>
-        </div>
-        <button class="btn block" style="margin-top: 8px" @click="saveAux">保存辅助验证</button>
       </div>
     </div>
 
