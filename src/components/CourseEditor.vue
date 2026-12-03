@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { reactive, computed, ref } from 'vue'
 import type { Course } from '../lib/types'
-import { COURSE_COLORS, WEEKDAY_NAMES, colorFor, uid } from '../lib/schedule'
+import { COURSE_COLORS, TRANSPARENT_COURSE_COLOR, WEEKDAY_NAMES, colorFor, isTransparentCourseColor, uid } from '../lib/schedule'
 
 const props = defineProps<{ course: Course | null; periodCount: number }>()
 const emit = defineEmits<{ save: [Course, boolean]; remove: [string]; close: [] }>()
@@ -84,10 +84,17 @@ function save() {
           </label>
         </label>
         <div class="chips">
+          <button
+            type="button"
+            class="dot trans-dot"
+            :class="{ on: isTransparentCourseColor(f.color) }"
+            title="透明（自适应背景深浅）"
+            @click="f.color = TRANSPARENT_COURSE_COLOR"
+          >透</button>
           <button v-for="c in COURSE_COLORS" :key="c" type="button" class="dot" :class="{ on: f.color === c }" :style="{ background: c }" @click="f.color = c"></button>
-          <label class="dot custom-dot" :style="{ background: f.color || '#ff8fab' }" title="自定义颜色">
+          <label class="dot custom-dot" :style="{ background: isTransparentCourseColor(f.color) ? '#ff8fab' : (f.color || '#ff8fab') }" title="自定义颜色">
             <span>+</span>
-            <input type="color" :value="f.color || '#ff8fab'" style="opacity: 0; position: absolute; inset: 0; cursor: pointer" @input="f.color = ($event.target as HTMLInputElement).value" />
+            <input type="color" :value="isTransparentCourseColor(f.color) ? '#ff8fab' : (f.color || '#ff8fab')" style="opacity: 0; position: absolute; inset: 0; cursor: pointer" @input="f.color = ($event.target as HTMLInputElement).value" />
           </label>
         </div>
       </div>
@@ -106,4 +113,19 @@ function save() {
 .dot { width: 28px; height: 28px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 0 0 1px var(--line); }
 .dot.on { box-shadow: 0 0 0 2px var(--text); transform: scale(1.1); }
 .custom-dot { position: relative; display: inline-grid; place-items: center; color: #fff; font-weight: 800; font-size: 15px; overflow: hidden; }
+.trans-dot {
+  display: inline-grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 800;
+  color: #4a352b;
+  background:
+    linear-gradient(45deg, #e7ded6 25%, transparent 25%),
+    linear-gradient(-45deg, #e7ded6 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #e7ded6 75%),
+    linear-gradient(-45deg, transparent 75%, #e7ded6 75%),
+    #fffdf9;
+  background-size: 8px 8px;
+  background-position: 0 0, 0 4px, 4px -4px, -4px 0;
+}
 </style>

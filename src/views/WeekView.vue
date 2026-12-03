@@ -1,12 +1,16 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import CourseEditor from '../components/CourseEditor.vue'
 import {
   deleteCourse, mySettings, partnerSettings, partnerView, recolorCourse, saveCourse,
   setMergedSideColor, setTimetableBg, setTimetableBgOpacity, state, timetableBg,
 } from '../store'
-import { compressTimetableBg } from '../lib/avatars'
-import { COURSE_COLORS, commonFree, coursesOn, dateOf, describeWeeks, maxWeek, resolveWeekBlockColor, weekOf, WEEKDAY_NAMES } from '../lib/schedule'
+import { averageRegionLuminance, compressTimetableBg, sampleImageLuminanceGrid } from '../lib/avatars'
+import {
+  COURSE_COLORS, TRANSPARENT_COURSE_COLOR, commonFree, coursesOn, dateOf, describeWeeks,
+  isTransparentCourseColor, maxWeek, resolveAdaptiveTransparentStyle, resolveWeekBlockColor,
+  weekOf, WEEKDAY_NAMES,
+} from '../lib/schedule'
 import type { Course, Period } from '../lib/types'
 import { guard, toast } from '../ui'
 
@@ -23,14 +27,37 @@ const bgFileInput = ref<HTMLInputElement | null>(null)
 
 const hasBg = computed(() => !!timetableBg.value)
 const bgOpacity = computed(() => state.prefs.timetableBgOpacity ?? 0.34)
+const bgLumGrid = ref<number[][] | null>(null)
+const headerGirlSrc = './popup-header-girl.webp'
+
+watch(
+  timetableBg,
+  async (val) => {
+    if (!val) {
+      bgLumGrid.value = null
+      return
+    }
+    try {
+      bgLumGrid.value = await sampleImageLuminanceGrid(val, 7, 12)
+    } catch {
+      bgLumGrid.value = null
+    }
+  },
+  { immediate: true },
+)
+
 const bgLayerStyle = computed(() =>
   timetableBg.value
     ? { backgroundImage: `url(${timetableBg.value})`, opacity: String(bgOpacity.value) }
     : {},
 )
 
-const mergedMeBg = computed(() => state.prefs.mergedMeColor || 'var(--c1)')
-const mergedTaBg = computed(() => state.prefs.mergedTaColor || 'var(--partner)')
+const mergedMeBg = computed(() =>
+  isTransparentCourseColor(state.prefs.mergedMeColor) ? '' : state.prefs.mergedMeColor || 'var(--c1)',
+)
+const mergedTaBg = computed(() =>
+  isTransparentCourseColor(state.prefs.mergedTaColor) ? '' : state.prefs.mergedTaColor || 'var(--partner)',
+)
 const activeMergedColor = computed(() => (side: 'me' | 'ta') =>
   side === 'me' ? state.prefs.mergedMeColor : state.prefs.mergedTaColor,
 )
@@ -58,24 +85,45 @@ interface Block { c: Course; side: 'me' | 'ta'; style: Record<string, string> }
 function blocks(day: number): Block[] {
   const out: Block[] = []
   const half = mode.value === 'both'
+  const colIdx = Math.max(0, days.value.indexOf(day))
   const add = (list: Course[], side: 'me' | 'ta') => {
     for (const c of coursesOn(list, week.value, day)) {
-      out.push({
-        c, side,
-        style: {
-          top: `${(c.start - 1) * ROW + 2}px`,
-          height: `${(c.end - c.start + 1) * ROW - 4}px`,
-          left: half && side === 'ta' ? '50%' : '2px',
-          width: half ? 'calc(50% - 3px)' : 'calc(100% - 4px)',
-          background: resolveWeekBlockColor({
-            mode: mode.value,
-            side,
-            courseColor: c.color,
-            mergedMeColor: state.prefs.mergedMeColor,
-            mergedTaColor: state.prefs.mergedTaColor,
-          }),
-        },
+      const resolved = resolveWeekBlockColor({
+        mode: mode.value,
+        side,
+        courseColor: c.color,
+        mergedMeColor: state.prefs.mergedMeColor,
+        mergedTaColor: state.prefs.mergedTaColor,
       })
+      const basePos: Record<string, string> = {
+        top: `${(c.start - 1) * ROW + 2}px`,
+        height: `${(c.end - c.start + 1) * ROW - 4}px`,
+        left: half && side === 'ta' ? '50%' : '2px',
+        width: half ? 'calc(50% - 3px)' : 'calc(100% - 4px)',
+      }
+      if (isTransparentCourseColor(resolved)) {
+        const lum = averageRegionLuminance(
+          bgLumGrid.value,
+          colIdx,
+          days.value.length,
+          c.start,
+          c.end,
+          periods.value.length,
+        )
+        Object.assign(
+          basePos,
+          resolveAdaptiveTransparentStyle({
+            luminance: lum,
+            bgOpacity: bgOpacity.value,
+            hasBg: hasBg.value,
+            side,
+            merged: half,
+          }),
+        )
+      } else {
+        basePos.background = resolved
+      }
+      out.push({ c, side, style: basePos })
     }
   }
   if (mode.value !== 'ta') add(state.myCourses, 'me')
@@ -104,12 +152,15 @@ async function quickRecolor(color: string) {
   if (!detail.value || detail.value.side !== 'me') return
   const id = detail.value.c.id
   detail.value.c.color = color
-  await guard(() => recolorCourse(id, color, true), '已换色 🎨')
+  const msg = isTransparentCourseColor(color) ? '已切换为透明自适应配色 ✨' : '已换色 🎨'
+  await guard(() => recolorCourse(id, color, true), msg)
 }
 
 function updateMergedColor(side: 'me' | 'ta', color: string) {
   setMergedSideColor(side, color)
-  toast(color ? `已更新「${sideLabel(side)}」的合并课表颜色 🎨` : `已恢复「${sideLabel(side)}」默认颜色`)
+  if (!color) toast(`已恢复「${sideLabel(side)}」默认颜色`)
+  else if (isTransparentCourseColor(color)) toast(`已将「${sideLabel(side)}」设为透明自适应配色 ✨`)
+  else toast(`已更新「${sideLabel(side)}」的合并课表颜色 🎨`)
 }
 
 async function onBgFileChange(e: Event) {
@@ -177,10 +228,10 @@ async function onEditRemove(id: string) {
     </div>
     <div v-if="mode === 'both'" class="legend muted">
       <button type="button" class="legend-btn" @click="colorPickerSide = 'me'">
-        <i :style="{ background: mergedMeBg }"></i>{{ state.me.nickname || '我' }}
+        <i :class="{ 'trans-i': isTransparentCourseColor(state.prefs.mergedMeColor) }" :style="mergedMeBg ? { background: mergedMeBg } : {}"></i>{{ state.me.nickname || '我' }}
       </button>
       <button type="button" class="legend-btn" @click="colorPickerSide = 'ta'">
-        <i :style="{ background: mergedTaBg }"></i>{{ partnerView?.profile.nickname || 'TA' }}
+        <i :class="{ 'trans-i': isTransparentCourseColor(state.prefs.mergedTaColor) }" :style="mergedTaBg ? { background: mergedTaBg } : {}"></i>{{ partnerView?.profile.nickname || 'TA' }}
       </button>
       <span><i class="free"></i>共同空闲</span>
       <span class="legend-hint">点名字改色</span>
@@ -215,72 +266,22 @@ async function onEditRemove(id: string) {
 
     <div v-if="detail" class="sheet-mask" @click.self="detail = null">
       <div class="sheet detail-sheet">
-        <div class="fox-banner">
-          <div class="fox-banner-text">
-            <span class="fox-owner-pill">🦊 {{ detail.who }} 的课</span>
-            <h2 class="fox-course-title">{{ detail.c.name }}</h2>
-          </div>
-          <!-- 枫叶 × 赤狐原创矢量插画 -->
-          <svg class="fox-art" viewBox="0 0 116 86" fill="none" aria-hidden="true">
-            <!-- 飘落枫叶（远景） -->
-            <path d="M18 16l2.5 5 5.2-.8-3.6 3.8 1.5 5-4.8-2.2-4.4 2.7 1.1-5.1-3.9-3.5 5.2.4L18 16z" fill="#e86a33" opacity="0.28" />
-            <path d="M98 10l2 4.2 4.4-.7-3 3.2 1.2 4.2-4-1.8-3.7 2.2.9-4.3-3.2-2.9 4.4.3L98 10z" fill="#d94e2a" opacity="0.34" />
-            <path d="M102 58l1.8 3.6 3.8-.5-2.6 2.8 1 3.6-3.4-1.6-3.2 1.9.8-3.7-2.8-2.5 3.8.2L102 58z" fill="#f09a3e" opacity="0.45" />
-            <!-- 蓬松赤狐尾巴 -->
-            <path d="M36 74c-11-2-17-12-13-22 3-8 12-11 19-7 5 3 8 10 9 18-5 7-9 12-15 11z" fill="#e86a33" />
-            <path d="M24 55c-2-5 1-10 6-11 3 4 4 9 1 13-3 1-5 0-7-2z" fill="#fff6ec" />
-            <!-- 赤狐身体 -->
-            <path d="M44 76c0-14 8-24 20-24s20 10 20 24H44z" fill="#ef7a3c" />
-            <path d="M55 76c0-9 4-15 9-15s9 6 9 15H55z" fill="#fff7ee" />
-            <!-- 赤狐尖耳 -->
-            <path d="M46 39L41 18l16 11-11 10z" fill="#e86a33" />
-            <path d="M46.5 34L44 22.5l9.5 6.8-7 4.7z" fill="#ffd9c4" />
-            <path d="M82 39l5-21-16 11 11 10z" fill="#e86a33" />
-            <path d="M81.5 34l2.5-11.5-9.5 6.8 7 4.7z" fill="#ffd9c4" />
-            <!-- 赤狐脑袋 -->
-            <path d="M41 44c0-11 10-19 23-19s23 8 23 19c0 10-9 17-23 17S41 54 41 44z" fill="#ef7a3c" />
-            <!-- 奶油色脸颊 -->
-            <path d="M42 48c4-5 11-5 15 0 2 3 4 9 7 13-11 0-19-5-22-13z" fill="#fff7ee" />
-            <path d="M86 48c-4-5-11-5-15 0-2 3-4 9-7 13 11 0 19-5 22-13z" fill="#fff7ee" />
-            <!-- 眉眼与鼻尖 -->
-            <circle cx="54" cy="43" r="2.6" fill="#3a231c" />
-            <circle cx="53.2" cy="42.1" r="0.9" fill="#fff" />
-            <circle cx="74" cy="43" r="2.6" fill="#3a231c" />
-            <circle cx="73.2" cy="42.1" r="0.9" fill="#fff" />
-            <ellipse cx="49" cy="48.5" rx="3.2" ry="1.8" fill="#ff9e85" opacity="0.55" />
-            <ellipse cx="79" cy="48.5" rx="3.2" ry="1.8" fill="#ff9e85" opacity="0.55" />
-            <path d="M61 49.5c0-1.4 1.3-2.2 3-2.2s3 .8 3 2.2c0 1.4-1.5 2.7-3 2.7s-3-1.3-3-2.7z" fill="#3a231c" />
-            <path d="M60.5 54c1.3 1.5 2.4 1.8 3.5.7 1.1 1.1 2.2.8 3.5-.7" stroke="#5b3529" stroke-width="1.4" stroke-linecap="round" />
-            <!-- 狐狸头顶小枫叶 -->
-            <path d="M77 25c3-4 7-5 10-2-1 3-3 6-7 6 1 2 0 4-2 5-1-2-2-4-1-6-2 0-4-1-5-3 2-1 4-1 5 0z" fill="#d94e2a" />
-          </svg>
+        <!-- 仅在课表时间卡片上方区域从右往左填充 3/5 的暖光抱橘女孩头图 -->
+        <img :src="headerGirlSrc" alt="" class="header-girl-art" aria-hidden="true" />
+
+        <div class="detail-head">
+          <div class="detail-owner">{{ detail.who }} 的课</div>
+          <h2 class="detail-title">{{ detail.c.name }}</h2>
         </div>
 
-        <div class="card detail-info-card">
-          <div class="detail-row">
-            <span class="detail-ico">🕐</span>
-            <span>{{ WEEKDAY_NAMES[detail.c.weekday - 1] }} 第 {{ detail.c.start }}-{{ detail.c.end }} 节（{{ detail.periods[detail.c.start - 1]?.start }} - {{ detail.periods[detail.c.end - 1]?.end }}）</span>
-          </div>
-          <div class="detail-row">
-            <span class="detail-ico">📍</span>
-            <span>{{ detail.c.room || '未填写教室' }}</span>
-          </div>
-          <div class="detail-row">
-            <span class="detail-ico">👩‍🏫</span>
-            <span>{{ detail.c.teacher || '未填写老师' }}</span>
-          </div>
-          <div class="detail-row">
-            <span class="detail-ico">🗓️</span>
-            <span>{{ describeWeeks(detail.c.weeks) }}</span>
-          </div>
-          <!-- 卡片右下角淡雅枫叶水印 -->
-          <svg class="maple-wm" viewBox="0 0 48 48" fill="none" aria-hidden="true">
-            <path d="M24 5l4 10 10-3-6 9 6 7-11-2-2 10h-2l-2-10-11 2 6-7-6-9 10 3 4-10z" fill="#d9532f" />
-            <path d="M24 34v9" stroke="#d9532f" stroke-width="2.2" stroke-linecap="round" />
-          </svg>
+        <div class="card detail-card">
+          <div>🕐 {{ WEEKDAY_NAMES[detail.c.weekday - 1] }} 第 {{ detail.c.start }}-{{ detail.c.end }} 节（{{ detail.periods[detail.c.start - 1]?.start }} - {{ detail.periods[detail.c.end - 1]?.end }}）</div>
+          <div style="margin-top: 7px">📍 {{ detail.c.room || '未填写教室' }}</div>
+          <div style="margin-top: 7px">👩‍🏫 {{ detail.c.teacher || '未填写老师' }}</div>
+          <div style="margin-top: 7px">🗓️ {{ describeWeeks(detail.c.weeks) }}</div>
         </div>
 
-        <div v-if="mode === 'both'" class="card">
+        <div v-if="mode === 'both'" class="card detail-card">
           <div class="row between" style="margin-bottom: 8px; gap: 8px">
             <div class="muted">🎨 改「{{ detail.who }}」合并课表颜色</div>
             <button
@@ -292,6 +293,13 @@ async function onEditRemove(id: string) {
           </div>
           <div class="chips">
             <button
+              type="button"
+              class="cdot trans-cdot"
+              :class="{ on: isTransparentCourseColor(activeMergedColor(detail.side)) }"
+              title="透明（自适应背景深浅）"
+              @click="updateMergedColor(detail.side, TRANSPARENT_COURSE_COLOR)"
+            >透</button>
+            <button
               v-for="col in COURSE_COLORS"
               :key="col"
               class="cdot"
@@ -301,32 +309,43 @@ async function onEditRemove(id: string) {
             ></button>
             <label
               class="cdot custom-cdot"
-              :style="{ background: activeMergedColor(detail.side) || (detail.side === 'me' ? '#ff7aa2' : '#6ec5ff') }"
+              :style="{ background: isTransparentCourseColor(activeMergedColor(detail.side)) ? '#ff8fab' : (activeMergedColor(detail.side) || (detail.side === 'me' ? '#ff7aa2' : '#6ec5ff')) }"
               title="自定义颜色"
             >
               <span>+</span>
               <input
                 type="color"
-                :value="activeMergedColor(detail.side) || (detail.side === 'me' ? '#ff7aa2' : '#6ec5ff')"
+                :value="isTransparentCourseColor(activeMergedColor(detail.side)) ? '#ff8fab' : (activeMergedColor(detail.side) || (detail.side === 'me' ? '#ff7aa2' : '#6ec5ff'))"
                 style="opacity: 0; position: absolute; inset: 0; cursor: pointer"
                 @change="updateMergedColor(detail.side, ($event.target as HTMLInputElement).value)"
               />
             </label>
           </div>
         </div>
-        <div v-else-if="detail.side === 'me'" class="card">
-          <div class="muted" style="margin-bottom: 8px">🎨 快捷换颜色（同名课程同步更新）</div>
+        <div v-else-if="detail.side === 'me'" class="card detail-card">
+          <div class="row between" style="margin-bottom: 8px; gap: 8px">
+            <div class="muted">🎨 快捷换色（同名课同步）</div>
+            <span v-if="isTransparentCourseColor(detail.c.color)" class="trans-badge">透明 · 自适应背景</span>
+          </div>
           <div class="chips">
+            <button
+              type="button"
+              class="cdot trans-cdot"
+              :class="{ on: isTransparentCourseColor(detail.c.color) }"
+              title="透明（自适应背景深浅）"
+              @click="quickRecolor(TRANSPARENT_COURSE_COLOR)"
+            >透</button>
             <button v-for="col in COURSE_COLORS" :key="col" class="cdot" :class="{ on: detail.c.color === col }" :style="{ background: col }" @click="quickRecolor(col)"></button>
-            <label class="cdot custom-cdot" :style="{ background: detail.c.color || '#ff8fab' }" title="自定义颜色">
+            <label class="cdot custom-cdot" :style="{ background: isTransparentCourseColor(detail.c.color) ? '#ff8fab' : (detail.c.color || '#ff8fab') }" title="自定义颜色">
               <span>+</span>
-              <input type="color" :value="detail.c.color || '#ff8fab'" style="opacity: 0; position: absolute; inset: 0; cursor: pointer" @change="quickRecolor(($event.target as HTMLInputElement).value)" />
+              <input type="color" :value="isTransparentCourseColor(detail.c.color) ? '#ff8fab' : (detail.c.color || '#ff8fab')" style="opacity: 0; position: absolute; inset: 0; cursor: pointer" @change="quickRecolor(($event.target as HTMLInputElement).value)" />
             </label>
           </div>
         </div>
-        <div class="row">
+
+        <div class="row detail-actions">
           <button v-if="detail.side === 'me'" class="btn grow" @click="editFromDetail">✏️ 编辑课程</button>
-          <button class="btn ghost grow" @click="detail = null">关闭</button>
+          <button class="btn ghost glass-close grow" @click="detail = null">关闭</button>
         </div>
       </div>
     </div>
@@ -340,11 +359,15 @@ async function onEditRemove(id: string) {
           <div v-if="hasBg" class="bg-preview-wrap">
             <img :src="timetableBg" alt="课表背景预览" class="bg-preview-img" :style="{ opacity: bgOpacity }" />
             <div class="bg-preview-badge">
-              <div class="bg-preview-course">示例课程 · 高等数学</div>
+              <div class="bg-preview-course">实色 · 高等数学</div>
+              <div
+                class="bg-preview-course"
+                :style="resolveAdaptiveTransparentStyle({ luminance: bgLumGrid?.[5]?.[3] ?? 0.65, bgOpacity, hasBg: true })"
+              >透明自适应 · 英语</div>
             </div>
           </div>
           <div v-else class="muted" style="text-align: center; padding: 14px 0">
-            上传一张喜欢的照片作为课表底图，课程卡片会自动保持清晰不遮挡 ✨
+            上传喜欢的照片做底图，搭配「透」色课块可根据背景明暗自动切换深浅文字 ✨
           </div>
           <input
             ref="bgFileInput"
@@ -359,13 +382,13 @@ async function onEditRemove(id: string) {
         </div>
         <div v-if="hasBg" class="card">
           <div class="row between" style="margin-bottom: 8px">
-            <span class="muted">背景显示浓度（避免遮挡课程）</span>
+            <span class="muted">背景显示浓度</span>
             <b style="font-size: 13px; color: var(--c2)">{{ Math.round(bgOpacity * 100) }}%</b>
           </div>
           <input
             type="range"
             min="0.12"
-            max="0.72"
+            max="1"
             step="0.02"
             :value="bgOpacity"
             style="width: 100%; accent-color: var(--c1)"
@@ -386,6 +409,13 @@ async function onEditRemove(id: string) {
         <div class="card">
           <div class="chips">
             <button
+              type="button"
+              class="cdot trans-cdot"
+              :class="{ on: isTransparentCourseColor(activeMergedColor(colorPickerSide)) }"
+              title="透明（自适应背景深浅）"
+              @click="updateMergedColor(colorPickerSide, TRANSPARENT_COURSE_COLOR)"
+            >透</button>
+            <button
               v-for="col in COURSE_COLORS"
               :key="col"
               class="cdot"
@@ -395,13 +425,13 @@ async function onEditRemove(id: string) {
             ></button>
             <label
               class="cdot custom-cdot"
-              :style="{ background: activeMergedColor(colorPickerSide) || (colorPickerSide === 'me' ? '#ff7aa2' : '#6ec5ff') }"
+              :style="{ background: isTransparentCourseColor(activeMergedColor(colorPickerSide)) ? '#ff8fab' : (activeMergedColor(colorPickerSide) || (detail?.side === 'me' ? '#ff7aa2' : '#6ec5ff')) }"
               title="自定义颜色"
             >
               <span>+</span>
               <input
                 type="color"
-                :value="activeMergedColor(colorPickerSide) || (colorPickerSide === 'me' ? '#ff7aa2' : '#6ec5ff')"
+                :value="isTransparentCourseColor(activeMergedColor(colorPickerSide)) ? '#ff8fab' : (activeMergedColor(colorPickerSide) || (colorPickerSide === 'me' ? '#ff7aa2' : '#6ec5ff'))"
                 style="opacity: 0; position: absolute; inset: 0; cursor: pointer"
                 @change="updateMergedColor(colorPickerSide, ($event.target as HTMLInputElement).value)"
               />
@@ -438,6 +468,17 @@ async function onEditRemove(id: string) {
 .legend { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 0 8px 8px; }
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; }
 .legend i.free { background: repeating-linear-gradient(45deg, var(--soft), var(--soft) 3px, #fff 3px, #fff 6px); border: 1px solid var(--c1); }
+.legend i.trans-i {
+  background:
+    linear-gradient(45deg, #d7cbc2 25%, transparent 25%),
+    linear-gradient(-45deg, #d7cbc2 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #d7cbc2 75%),
+    linear-gradient(-45deg, transparent 75%, #d7cbc2 75%),
+    #fff;
+  background-size: 6px 6px;
+  background-position: 0 0, 0 3px, 3px -3px, -3px 0;
+  border: 1px solid #8a756b;
+}
 .legend-btn { display: inline-flex; align-items: center; border: 1px solid var(--line); background: var(--card); color: var(--text); border-radius: 999px; padding: 3px 9px; font-size: 12px; font-weight: 600; }
 .legend-btn i { margin-right: 5px; }
 .legend-hint { font-size: 11px; margin-left: auto; opacity: 0.78; }
@@ -460,6 +501,7 @@ async function onEditRemove(id: string) {
 .day { flex: 1; position: relative; border-left: 1px solid var(--line); min-width: 0;
   background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 57px, var(--line) 57px, var(--line) 58px); }
 .day.today { background-color: color-mix(in srgb, var(--soft) 55%, transparent); }
+.grid.has-bg .day.today { background-color: rgba(255, 255, 255, 0.1); }
 .free-bg { position: absolute; left: 0; right: 0; z-index: 1; background: repeating-linear-gradient(45deg, var(--soft), var(--soft) 5px, transparent 5px, transparent 10px); border-left: 2px solid var(--c1); opacity: 0.88; }
 .blk { position: absolute; z-index: 2; border-radius: 7px; padding: 3px 4px; color: #fff; overflow: hidden; font-size: 11px; line-height: 1.25; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.16); }
 .bn { font-weight: 700; word-break: break-all; }
@@ -467,72 +509,150 @@ async function onEditRemove(id: string) {
 .cdot { width: 26px; height: 26px; border-radius: 50%; border: 2.5px solid #fff; box-shadow: 0 0 0 1px var(--line); }
 .cdot.on { box-shadow: 0 0 0 2px var(--text); transform: scale(1.1); }
 .custom-cdot { position: relative; display: inline-grid; place-items: center; color: #fff; font-weight: 800; font-size: 14px; overflow: hidden; }
-.detail-sheet { background: linear-gradient(180deg, #fffaf6 0%, var(--bg) 42%); }
-.fox-banner {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 12px 14px;
-  margin-bottom: 12px;
-  border-radius: 16px;
-  background: linear-gradient(135deg, #fff4ea 0%, #ffe6d6 55%, #fff0e3 100%);
-  border: 1px solid #f6d4be;
-  overflow: hidden;
+.trans-cdot {
+  display: inline-grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 800;
+  color: #4a352b;
+  background:
+    linear-gradient(45deg, #e5dad0 25%, transparent 25%),
+    linear-gradient(-45deg, #e5dad0 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #e5dad0 75%),
+    linear-gradient(-45deg, transparent 75%, #e5dad0 75%),
+    #fffdf9;
+  background-size: 8px 8px;
+  background-position: 0 0, 0 4px, 4px -4px, -4px 0;
 }
-.fox-banner-text { min-width: 0; flex: 1; }
-.fox-owner-pill {
+
+/* 顶部区域右往左 3/5 暖光抱橘图 + 透明磨砂玻璃面板主题弹窗 */
+.detail-sheet {
+  --c1: #f59b44;
+  --c2: #e67824;
+  --soft: rgba(255, 238, 214, 0.72);
+  --line: rgba(242, 208, 170, 0.65);
+  position: relative;
+  overflow: hidden;
+  background:
+    radial-gradient(240px 150px at 84% 6%, rgba(252, 198, 114, 0.55) 0%, transparent 72%),
+    radial-gradient(220px 200px at 16% 62%, rgba(254, 214, 156, 0.42) 0%, transparent 75%),
+    radial-gradient(220px 180px at 88% 84%, rgba(249, 188, 116, 0.36) 0%, transparent 75%),
+    linear-gradient(165deg, rgba(255, 246, 230, 0.90) 0%, rgba(253, 234, 204, 0.86) 52%, rgba(255, 243, 224, 0.90) 100%);
+  backdrop-filter: blur(18px) saturate(135%);
+  -webkit-backdrop-filter: blur(18px) saturate(135%);
+  border-top: 1px solid rgba(255, 255, 255, 0.75);
+}
+.header-girl-art {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 62%;
+  height: 132px;
+  object-fit: cover;
+  object-position: right top;
+  border-top-right-radius: 20px;
+  pointer-events: none;
+  user-select: none;
+  z-index: 0;
+  -webkit-mask-image:
+    linear-gradient(to left, #000 0%, #000 68%, rgba(0, 0, 0, 0.55) 85%, transparent 100%),
+    linear-gradient(to bottom, #000 0%, #000 78%, rgba(0, 0, 0, 0.42) 91%, transparent 100%);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    linear-gradient(to left, #000 0%, #000 68%, rgba(0, 0, 0, 0.55) 85%, transparent 100%),
+    linear-gradient(to bottom, #000 0%, #000 78%, rgba(0, 0, 0, 0.42) 91%, transparent 100%);
+  mask-composite: intersect;
+}
+.detail-head {
+  position: relative;
+  z-index: 1;
+  min-height: 108px;
+  padding: 6px 52% 14px 4px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.detail-owner {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 2px 9px;
+  align-self: flex-start;
+  padding: 2px 10px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.82);
-  border: 1px solid #f4ccb4;
-  color: #b54924;
+  background: rgba(255, 255, 255, 0.58);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.82);
   font-size: 12px;
   font-weight: 700;
+  color: #9e561c;
 }
-.fox-course-title {
+.detail-title {
   margin: 8px 0 0;
-  font-size: 20px;
+  font-size: 22px;
   line-height: 1.28;
-  color: #3a231c;
+  color: #3d2516;
   word-break: break-word;
 }
-.fox-art { width: 96px; height: 72px; flex-shrink: 0; margin: -4px -4px -10px 0; }
-.detail-info-card { position: relative; overflow: hidden; border: 1px solid #f5e2d8; }
-.detail-row { display: flex; align-items: center; gap: 8px; font-size: 14px; line-height: 1.45; }
-.detail-row + .detail-row { margin-top: 8px; }
-.detail-ico {
-  width: 26px;
-  height: 26px;
-  border-radius: 8px;
-  background: #fff3ea;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 14px;
-  flex-shrink: 0;
+.detail-card {
+  position: relative;
+  z-index: 1;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.56) 0%, rgba(255, 250, 242, 0.38) 100%);
+  backdrop-filter: blur(14px) saturate(145%);
+  -webkit-backdrop-filter: blur(14px) saturate(145%);
+  border: 1px solid rgba(255, 255, 255, 0.80);
+  box-shadow:
+    0 8px 22px rgba(176, 108, 38, 0.09),
+    inset 0 1px 0 rgba(255, 255, 255, 0.88);
+  color: #3b2416;
 }
-.maple-wm { position: absolute; right: 8px; bottom: 4px; width: 46px; height: 46px; opacity: 0.14; pointer-events: none; }
+.detail-card .muted {
+  color: #875b3b;
+}
+.glass-close {
+  background: rgba(255, 255, 255, 0.52);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  color: #b45d22;
+}
+.detail-actions {
+  position: relative;
+  z-index: 1;
+}
+.trans-badge {
+  font-size: 11px;
+  font-weight: 700;
+  color: #b45d28;
+  background: #fff1e2;
+  padding: 2px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
 .bg-preview-wrap {
   position: relative;
-  height: 128px;
+  height: 132px;
   border-radius: 12px;
   overflow: hidden;
   border: 1px solid var(--line);
   background: #fff;
 }
 .bg-preview-img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.bg-preview-badge { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+.bg-preview-badge {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 10px;
+  pointer-events: none;
+}
 .bg-preview-course {
   background: var(--c1);
   color: #fff;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 700;
-  padding: 6px 12px;
+  padding: 6px 10px;
   border-radius: 8px;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16);
 }

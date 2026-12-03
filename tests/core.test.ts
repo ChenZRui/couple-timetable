@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  commonFree, describeWeeks, formatTabCalendarDate, nowStatus, parseWeeksBits, parseWeeksText,
-  resolveWeekBlockColor, termStartFromCurrentWeek, weekOf, NUIST_DEFAULT_PERIODS,
+  commonFree, describeWeeks, formatTabCalendarDate, isTransparentCourseColor, nowStatus, parseWeeksBits, parseWeeksText,
+  resolveAdaptiveTransparentStyle, resolveWeekBlockColor, termStartFromCurrentWeek, TRANSPARENT_COURSE_COLOR, weekOf, NUIST_DEFAULT_PERIODS,
 } from '../src/lib/schedule'
 import { INJECT_SCRIPT, parseEmapPeriods, parseEmapRows, parseTimePlaceText } from '../src/lib/nuist'
 import { buildInjectScript, parseAdapterPayload, parseAnyPastedJson, parseQzOrGenericRows, parseZfRows } from '../src/lib/adapters'
@@ -199,5 +199,19 @@ describe('底部课表动态日历图标', () => {
   it('按当天日期格式化英文月份缩写和日', () => {
     expect(formatTabCalendarDate(new Date(2026, 11, 3))).toEqual({ monthLabel: 'Dec', dayLabel: '3' })
     expect(formatTabCalendarDate(new Date(2026, 0, 15))).toEqual({ monthLabel: 'Jan', dayLabel: '15' })
+  })
+})
+
+describe('透明自适应课程配色', () => {
+  it('深色高浓度背景自动切换为白字毛玻璃，浅色或无背景自动切换为深色墨水字', () => {
+    expect(isTransparentCourseColor(TRANSPARENT_COURSE_COLOR)).toBe(true)
+    const onDark = resolveAdaptiveTransparentStyle({ hasBg: true, luminance: 0.12, bgOpacity: 0.85 })
+    expect(onDark.color).toBe('#ffffff')
+    const onLight = resolveAdaptiveTransparentStyle({ hasBg: true, luminance: 0.88, bgOpacity: 0.7 })
+    expect(onLight.color).toBe('#2e1f1b')
+    const noBg = resolveAdaptiveTransparentStyle({ hasBg: false })
+    expect(noBg.color).toBe('#2e1f1b')
+    const mergedTa = resolveAdaptiveTransparentStyle({ hasBg: false, merged: true, side: 'ta' })
+    expect(mergedTa.borderLeft).toContain('var(--partner)')
   })
 })

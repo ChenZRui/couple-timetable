@@ -87,3 +87,69 @@ export async function compressTimetableBg(file: File): Promise<string> {
   ctx.drawImage(img, 0, 0, w, h)
   return canvas.toDataURL('image/jpeg', 0.78)
 }
+
+/** 采样课表背景图在各网格区域的相对亮度（0..1），用于透明课块文字深浅自适应 */
+export async function sampleImageLuminanceGrid(dataUrl: string, cols = 7, rows = 12): Promise<number[][]> {
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const el = new Image()
+    el.onload = () => resolve(el)
+    el.onerror = () => reject(new Error('图片加载失败'))
+    el.src = dataUrl
+  })
+  const canvas = document.createElement('canvas')
+  canvas.width = cols
+  canvas.height = rows
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return Array.from({ length: rows }, () => Array(cols).fill(0.75))
+
+  // 模拟 background-size: cover 居中裁剪
+  const targetRatio = cols / rows
+  const imgRatio = img.width / Math.max(1, img.height)
+  let sx = 0
+  let sy = 0
+  let sw = img.width
+  let sh = img.height
+  if (imgRatio > targetRatio) {
+    sw = img.height * targetRatio
+    sx = (img.width - sw) / 2
+  } else {
+    sh = img.width / targetRatio
+    sy = (img.height - sh) / 2
+  }
+  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, cols, rows)
+  const data = ctx.getImageData(0, 0, cols, rows).data
+  const out: number[][] = []
+  for (let r = 0; r < rows; r++) {
+    const row: number[] = []
+    for (let c = 0; c < cols; c++) {
+      const idx = (r * cols + c) * 4
+      const lum = (0.2126 * data[idx] + 0.7152 * data[idx + 1] + 0.0722 * data[idx + 2]) / 255
+      row.push(Number(lum.toFixed(3)))
+    }
+    out.push(row)
+  }
+  return out
+}
+
+export function averageRegionLuminance(
+  grid: number[][] | null,
+  colIndex: number,
+  totalCols: number,
+  startPeriod: number,
+  endPeriod: number,
+  totalPeriods: number,
+): number {
+  if (!grid?.length || !grid[0]?.length) return 0.75
+  const rows = grid.length
+  const cols = grid[0].length
+  const cIdx = Math.min(cols - 1, Math.max(0, Math.floor((colIndex / Math.max(1, totalCols)) * cols)))
+  const rStart = Math.min(rows - 1, Math.max(0, Math.floor(((startPeriod - 1) / Math.max(1, totalPeriods)) * rows)))
+  const rEnd = Math.min(rows - 1, Math.max(rStart, Math.floor(((endPeriod - 1) / Math.max(1, totalPeriods)) * rows)))
+  let sum = 0
+  let cnt = 0
+  for (let r = rStart; r <= rEnd; r++) {
+    sum += grid[r][cIdx] ?? 0.75
+    cnt++
+  }
+  return cnt ? sum / cnt : 0.75
+}

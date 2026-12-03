@@ -209,12 +209,18 @@ export function uid(): string {
   })
 }
 
+export const TRANSPARENT_COURSE_COLOR = 'transparent'
+
 export const COURSE_COLORS = [
   '#ff8fab', '#ffa6c1', '#ff7a7a', '#ffb86b',
   '#f7c948', '#a3d977', '#7bd389', '#5fd3c4',
   '#6ec5ff', '#89b0ff', '#9fa8ff', '#b39cff',
   '#d0a3ff', '#f49ac1', '#e6a4b4', '#8ecae6',
 ]
+
+export function isTransparentCourseColor(color: string | null | undefined): boolean {
+  return (color || '').trim() === TRANSPARENT_COURSE_COLOR
+}
 
 export function colorFor(name: string): string {
   let h = 0
@@ -243,4 +249,43 @@ export function resolveWeekBlockColor(params: {
     return params.mergedTaColor?.trim() || 'var(--partner)'
   }
   return params.courseColor || 'var(--c1)'
+}
+
+export function resolveAdaptiveTransparentStyle(params: {
+  luminance?: number
+  bgOpacity?: number
+  hasBg: boolean
+  side?: 'me' | 'ta'
+  merged?: boolean
+}): Record<string, string> {
+  const alpha = params.hasBg ? Math.min(1, Math.max(0, params.bgOpacity ?? 0.34)) : 0
+  const rawLum = Math.min(1, Math.max(0, params.luminance ?? 0.75))
+  // 背景图层叠在纯白卡片 (#ffffff) 上后的实际视觉亮度
+  const effectiveLum = (1 - alpha) * 1 + alpha * rawLum
+  const dark = effectiveLum < 0.54
+
+  const style: Record<string, string> = dark
+    ? {
+        background: 'rgba(20, 24, 32, 0.28)',
+        color: '#ffffff',
+        border: '1px solid rgba(255, 255, 255, 0.38)',
+        textShadow: '0 1px 3px rgba(0, 0, 0, 0.75)',
+        backdropFilter: 'blur(5px) saturate(125%)',
+        WebkitBackdropFilter: 'blur(5px) saturate(125%)',
+        boxShadow: '0 2px 6px rgba(0, 0, 0, 0.18)',
+      }
+    : {
+        background: params.hasBg ? 'rgba(255, 255, 255, 0.30)' : 'rgba(255, 255, 255, 0.62)',
+        color: '#2e1f1b',
+        border: '1px solid rgba(74, 53, 45, 0.22)',
+        textShadow: '0 1px 2px rgba(255, 255, 255, 0.92)',
+        backdropFilter: 'blur(5px) saturate(125%)',
+        WebkitBackdropFilter: 'blur(5px) saturate(125%)',
+        boxShadow: '0 1px 4px rgba(60, 40, 32, 0.08)',
+      }
+
+  if (params.merged) {
+    style.borderLeft = params.side === 'ta' ? '3px solid var(--partner)' : '3px solid var(--c1)'
+  }
+  return style
 }

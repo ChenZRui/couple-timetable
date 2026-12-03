@@ -741,7 +741,7 @@ export function setTimetableBg(dataUrl: string) {
 }
 
 export function setTimetableBgOpacity(val: number) {
-  const clamped = Math.min(0.72, Math.max(0.12, Number(val) || 0.34))
+  const clamped = Math.min(1, Math.max(0.12, Number(val) || 0.34))
   state.prefs.timetableBgOpacity = Number(clamped.toFixed(2))
   emit()
 }
