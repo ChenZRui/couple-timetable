@@ -4,6 +4,7 @@ import { dismissUpdate, state } from './store'
 import { isImageAvatar, resolveAvatarSrc } from './lib/avatars'
 import { APP_VERSION } from './lib/version'
 import { openExternalUrl } from './lib/widget'
+import { dismissIosSigningNotice, iosSigningNoticeOpen } from './lib/iosNotice'
 import { toast, toastMsg } from './ui'
 
 watchEffect(() => {
@@ -75,6 +76,28 @@ const meTabIsPhoto = computed(() => isImageAvatar(meTabAvatar.value))
         <button class="btn grow" @click="startDownloadUpdate">⬇️ 立即更新</button>
       </div>
       <button class="upd-copy-link" @click="copyUpdateLink">无法自动下载？复制安装包链接</button>
+    </div>
+  </div>
+
+  <!-- iOS 首次打开免费签名使用须知公告弹窗 -->
+  <div v-if="iosSigningNoticeOpen" class="upd-mask" @click.self="dismissIosSigningNotice">
+    <div class="upd-dialog">
+      <div class="upd-head">
+        <span class="upd-icon">🍎</span>
+        <div>
+          <h3 style="margin: 0; font-size: 18px">iOS 免费签名使用须知</h3>
+          <div class="upd-ver">首次使用必看 · 7 天续签说明</div>
+        </div>
+        <span class="upd-badge">公告</span>
+      </div>
+      <div class="upd-notes ios-notice-body">
+        <div><b>1. 免费签名安装：</b>由于苹果 iOS 限制，本 .ipa 包需通过 <b>爱思助手 / Sideloadly / AltStore / SideStore</b> 等工具，使用你的个人 Apple ID 免费自签后安装使用。</div>
+        <div style="margin-top: 8px"><b>2. 每 7 天续签一次：</b>苹果对免费个人签名的有效期限制为 <b>7 天</b>。到期前连电脑或用 SideStore 刷新一下签名即可继续使用（过期闪退属正常现象，重签即可恢复）。</div>
+        <div style="margin-top: 8px"><b>3. 云端数据不丢失：</b>建议先在「我的 → 注册/登录账号」绑定用户名和密码，课表与情侣配对将保存在云端，续签或重装都不会丢失数据。</div>
+      </div>
+      <div class="upd-actions">
+        <button class="btn grow" @click="dismissIosSigningNotice">我知道了，开始使用</button>
+      </div>
     </div>
   </div>
 </template>
@@ -171,5 +194,9 @@ const meTabIsPhoto = computed(() => isImageAvatar(meTabAvatar.value))
   color: var(--muted);
   font-size: 12px;
   text-decoration: underline;
+}
+.ios-notice-body {
+  white-space: normal;
+  line-height: 1.65;
 }
 </style>

@@ -9,6 +9,7 @@ import { BUILTIN_SCHOOLS, searchSchools } from '../src/lib/schools'
 import { buildWidgetSnapshot } from '../src/lib/widget'
 import { FEEDBACK_EMAIL, formatFeedbackMail } from '../src/lib/feedback'
 import { SNOOZE_DURATION_MS, shouldShowUpdateModal } from '../src/lib/updater'
+import { shouldShowIosSigningNotice } from '../src/lib/iosNotice'
 import type { Course } from '../src/lib/types'
 
 describe('周次解析', () => {
@@ -160,5 +161,14 @@ describe('应用内版本更新提醒', () => {
     expect(shouldShowUpdateModal({ currentCode: 11, release: rel, snooze, manual: false, now: now + SNOOZE_DURATION_MS })).toBe(true)
     expect(shouldShowUpdateModal({ currentCode: 11, release: { ...rel, versionCode: 13, version: '2.0.8' }, snooze, manual: false, now: now + 1000 })).toBe(true)
     expect(shouldShowUpdateModal({ currentCode: 11, release: { ...rel, forceUpdate: true }, snooze, manual: false, now: now + 1000 })).toBe(true)
+  })
+})
+
+describe('iOS 首次打开免费签名须知公告', () => {
+  it('仅在 iOS 且未读时弹出，安卓与网页端不弹出', () => {
+    expect(shouldShowIosSigningNotice('ios', false)).toBe(true)
+    expect(shouldShowIosSigningNotice('ios', true)).toBe(false)
+    expect(shouldShowIosSigningNotice('android', false)).toBe(false)
+    expect(shouldShowIosSigningNotice('web', false)).toBe(false)
   })
 })

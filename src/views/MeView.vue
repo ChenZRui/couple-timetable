@@ -14,6 +14,7 @@ import { openNativeMail, requestPinHomeWidget } from '../lib/widget'
 import { FEEDBACK_CATEGORIES, FEEDBACK_EMAIL, formatFeedbackMail, type FeedbackCategory } from '../lib/feedback'
 import { refreshWidget } from '../main'
 import { APP_VERSION } from '../lib/version'
+import { openIosSigningNotice } from '../lib/iosNotice'
 import type { Period } from '../lib/types'
 import { guard, toast } from '../ui'
 
@@ -496,6 +497,7 @@ async function onSubmitFeedback() {
       <button v-if="state.latestRelease" class="link-btn" style="font-weight: 700; margin-right: 10px" @click="openUpdateModal">
         ✨ 发现新版本 v{{ state.latestRelease.version }}
       </button>
+      <button v-if="isIOS" class="link-btn" style="margin-right: 10px" @click="openIosSigningNotice">🍎 iOS 签名说明</button>
       <button class="link-btn" @click="checkUpdate">检查更新</button>
     </p>
 
