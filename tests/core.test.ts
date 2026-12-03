@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  commonFree, describeWeeks, nowStatus, parseWeeksBits, parseWeeksText,
+  commonFree, describeWeeks, formatTabCalendarDate, nowStatus, parseWeeksBits, parseWeeksText,
   resolveWeekBlockColor, termStartFromCurrentWeek, weekOf, NUIST_DEFAULT_PERIODS,
 } from '../src/lib/schedule'
 import { INJECT_SCRIPT, parseEmapPeriods, parseEmapRows, parseTimePlaceText } from '../src/lib/nuist'
@@ -192,5 +192,12 @@ describe('合并课表双人配色', () => {
     expect(resolveWeekBlockColor({
       mode: 'ta', side: 'ta', courseColor: '#222222', mergedTaColor: '#5fd3c4',
     })).toBe('#222222')
+  })
+})
+
+describe('底部课表动态日历图标', () => {
+  it('按当天日期格式化月和日', () => {
+    expect(formatTabCalendarDate(new Date(2026, 11, 3))).toEqual({ monthLabel: '12月', dayLabel: '3' })
+    expect(formatTabCalendarDate(new Date(2026, 0, 15))).toEqual({ monthLabel: '1月', dayLabel: '15' })
   })
 })

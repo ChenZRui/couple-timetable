@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, watchEffect } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watchEffect } from 'vue'
 import { dismissUpdate, state } from './store'
 import { isImageAvatar, resolveAvatarSrc } from './lib/avatars'
+import { formatTabCalendarDate } from './lib/schedule'
 import { APP_VERSION } from './lib/version'
 import { openExternalUrl } from './lib/widget'
 import { dismissIosSigningNotice, iosSigningNoticeOpen } from './lib/iosNotice'
@@ -39,13 +40,40 @@ const meTabAvatar = computed(() => {
 })
 const meTabSrc = computed(() => resolveAvatarSrc(meTabAvatar.value))
 const meTabIsPhoto = computed(() => isImageAvatar(meTabAvatar.value))
+
+/** 底部「课表」动态日历图标：随系统当天日期自动更新 */
+const todayNow = ref(new Date())
+const tabCal = computed(() => formatTabCalendarDate(todayNow.value))
+const refreshToday = () => {
+  const n = new Date()
+  if (n.getDate() !== todayNow.value.getDate() || n.getMonth() !== todayNow.value.getMonth()) {
+    todayNow.value = n
+  }
+}
+let todayTimer: ReturnType<typeof setInterval> | undefined
+onMounted(() => {
+  todayTimer = setInterval(refreshToday, 60_000)
+  document.addEventListener('visibilitychange', refreshToday)
+})
+onBeforeUnmount(() => {
+  if (todayTimer) clearInterval(todayTimer)
+  document.removeEventListener('visibilitychange', refreshToday)
+})
 </script>
 
 <template>
   <router-view v-if="state.ready" />
   <nav class="tabbar">
     <router-link to="/today"><span class="ic">💗</span>今天</router-link>
-    <router-link to="/week"><span class="ic">📅</span>课表</router-link>
+    <router-link to="/week">
+      <span class="ic">
+        <span class="cal-ic" :aria-label="`${tabCal.monthLabel}${tabCal.dayLabel}日`">
+          <span class="cal-ic-m">{{ tabCal.monthLabel }}</span>
+          <span class="cal-ic-d">{{ tabCal.dayLabel }}</span>
+        </span>
+      </span>
+      课表
+    </router-link>
     <router-link to="/courses"><span class="ic">📚</span>课程</router-link>
     <router-link to="/me">
       <span class="ic">
@@ -118,6 +146,40 @@ const meTabIsPhoto = computed(() => isImageAvatar(meTabAvatar.value))
   object-fit: contain;
   display: inline-block;
   vertical-align: middle;
+}
+.cal-ic {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  overflow: hidden;
+  display: inline-flex;
+  flex-direction: column;
+  vertical-align: middle;
+  background: #fff;
+  border: 1px solid #e4dadd;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  line-height: 1;
+}
+.cal-ic-m {
+  height: 9px;
+  background: linear-gradient(180deg, #f15a5f, #dc3f45);
+  color: #fff;
+  font-size: 7px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  letter-spacing: -0.2px;
+}
+.cal-ic-d {
+  flex: 1;
+  color: #2f2228;
+  font-size: 12px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
 }
 .upd-badge {
   margin-left: auto;

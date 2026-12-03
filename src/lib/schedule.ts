@@ -222,6 +222,13 @@ export function colorFor(name: string): string {
   return COURSE_COLORS[h % COURSE_COLORS.length]
 }
 
+export function formatTabCalendarDate(now: Date = new Date()): { monthLabel: string; dayLabel: string } {
+  return {
+    monthLabel: `${now.getMonth() + 1}月`,
+    dayLabel: `${now.getDate()}`,
+  }
+}
+
 export function resolveWeekBlockColor(params: {
   mode: 'me' | 'ta' | 'both'
   side: 'me' | 'ta'
