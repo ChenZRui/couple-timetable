@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { Capacitor } from '@capacitor/core'
 import AvatarBadge from '../components/AvatarBadge.vue'
 import {
   checkLatestRelease, createCouple, deleteMyAccount, getCloudConfig, joinCouple, leaveCouple,
@@ -59,6 +60,7 @@ const fbContact = ref('')
 const fbBusy = ref(false)
 
 const paired = computed(() => !!state.couple)
+const isIOS = Capacitor.getPlatform() === 'ios'
 const isSignedIn = computed(() => state.mode === 'cloud' && !state.auth.isAnonymous && !!(state.auth.username || state.auth.email))
 const displayAccount = computed(() => state.auth.username || state.auth.email || '')
 
@@ -412,8 +414,8 @@ async function onSubmitFeedback() {
       </div>
     </div>
 
-    <!-- 桌面小组件一键添加与引导 -->
-    <div class="card">
+    <!-- 桌面小组件一键添加与引导（仅安卓原生支持） -->
+    <div v-if="!isIOS" class="card">
       <div class="row between" style="margin-bottom: 6px">
         <h3 style="margin: 0">📌 桌面小组件</h3>
         <button class="btn ghost small" @click="widgetGuideOpen = true">添加引导</button>

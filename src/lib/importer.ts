@@ -9,7 +9,7 @@ import { BUILTIN_SCHOOLS } from './schools'
  */
 export async function importFromJwxt(school: SchoolConfig = BUILTIN_SCHOOLS[0]): Promise<ExtendedImportMessage | null> {
   if (!Capacitor.isNativePlatform()) {
-    throw new Error('教务导入需要在安卓 App 中使用（浏览器预览中不可用），可以先用"AI 截图导入"、"粘贴数据"或手动添加。')
+    throw new Error('教务导入需要在手机 App 中使用（浏览器预览中不可用），可以先用"粘贴数据"或手动添加。')
   }
   const injectCode = buildInjectScript(school)
   const handles: PluginListenerHandle[] = []

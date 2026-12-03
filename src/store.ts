@@ -614,10 +614,15 @@ export async function checkLatestRelease(manual = false): Promise<{ hasUpdate: b
       state.latestRelease = null
       return { hasUpdate: false }
     }
+    const downloadUrl = String(data.download_url || '')
+    // iOS 无法直接安装 .apk，跳过安卓安装包弹窗
+    if (Capacitor.getPlatform() === 'ios' && /\.apk(\?|$)/i.test(downloadUrl)) {
+      return { hasUpdate: false }
+    }
     const info: ReleaseUpdate = {
       versionCode: code,
       version: String(data.version || ''),
-      downloadUrl: String(data.download_url || ''),
+      downloadUrl,
       notes: String(data.notes || ''),
       forceUpdate: Boolean(data.force_update),
     }

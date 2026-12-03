@@ -5,6 +5,11 @@ const config: CapacitorConfig = {
   appName: '恋爱课表',
   webDir: 'dist',
   android: { allowMixedContent: true },
+  ios: {
+    contentInset: 'never',
+    allowsLinkPreview: false,
+    scrollEnabled: true,
+  },
   plugins: {
     LocalNotifications: { iconColor: '#FF7AA2' },
   },

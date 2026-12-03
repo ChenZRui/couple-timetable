@@ -163,7 +163,7 @@ function copyDebug() {
       <p class="muted" style="margin: 8px 2px 10px">
         支持金智 EMAP / 正方 / 强智及自定义教务网登录导入，进入教务页后点右下角「💗 导入课表」。账号密码不经过本 App。
         <template v-if="selectedSchool.hint"><br />💡 {{ selectedSchool.name }}：{{ selectedSchool.hint }}</template>
-        <template v-if="!isNative"><br /><b>当前是浏览器预览，教务导入仅在安卓 App 中可用。</b></template>
+        <template v-if="!isNative"><br /><b>当前是浏览器预览，教务导入仅在手机 App 中可用。</b></template>
       </p>
       <div class="row">
         <button class="btn ghost grow small" @click="editing = 'new'">✍️ 手动添加</button>

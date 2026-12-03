@@ -1,0 +1,120 @@
+name: Build iOS IPA
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Build web assets
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+        run: npm run build
+
+      - name: Add and sync Capacitor iOS
+        run: |
+          rm -rf ios
+          npx cap add ios
+          npx cap sync ios
+
+      - name: Configure iOS App Icon and Info.plist
+        run: |
+          set -euo pipefail
+          VER=$(node -e "const fs=require('fs');const s=fs.readFileSync('src/lib/version.ts','utf8');console.log((s.match(/APP_VERSION\s*=\s*'([^']+)'/)||[])[1]||'2.0.7')")
+          CODE=$(node -e "const fs=require('fs');const s=fs.readFileSync('src/lib/version.ts','utf8');console.log((s.match(/APP_VERSION_CODE\s*=\s*(\d+)/)||[])[1]||'12')")
+          echo "APP_VER=$VER" >> "$GITHUB_ENV"
+          echo "APP_CODE=$CODE" >> "$GITHUB_ENV"
+
+          ICON_DIR="ios/App/App/Assets.xcassets/AppIcon.appiconset"
+          if [ -f "public/icon.png" ] && [ -d "$ICON_DIR" ]; then
+            sips -z 1024 1024 -s format png public/icon.png --out "$ICON_DIR/AppIcon-512@2x.png"
+          fi
+
+          PLIST="ios/App/App/Info.plist"
+          pb() {
+            /usr/libexec/PlistBuddy -c "$1" "$PLIST" 2>/dev/null || /usr/libexec/PlistBuddy -c "$2" "$PLIST"
+          }
+          pb "Set :CFBundleDisplayName 恋爱课表" "Add :CFBundleDisplayName string 恋爱课表"
+          pb "Set :CFBundleShortVersionString $VER" "Add :CFBundleShortVersionString string $VER"
+          pb "Set :CFBundleVersion $CODE" "Add :CFBundleVersion string $CODE"
+          pb "Set :CFBundleDevelopmentRegion zh_CN" "Add :CFBundleDevelopmentRegion string zh_CN"
+          pb "Set :UIRequiresFullScreen false" "Add :UIRequiresFullScreen bool false"
+          pb "Set :NSPhotoLibraryUsageDescription 用于选择相册图片作为你的自定义头像" "Add :NSPhotoLibraryUsageDescription string 用于选择相册图片作为你的自定义头像"
+          pb "Set :NSCameraUsageDescription 用于拍摄照片作为你的自定义头像" "Add :NSCameraUsageDescription string 用于拍摄照片作为你的自定义头像"
+
+          /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" "$PLIST" 2>/dev/null || true
+          pb "Set :NSAppTransportSecurity:NSAllowsArbitraryLoads true" "Add :NSAppTransportSecurity:NSAllowsArbitraryLoads bool true"
+
+          /usr/libexec/PlistBuddy -c "Delete :LSApplicationQueriesSchemes" "$PLIST" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :LSApplicationQueriesSchemes array" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :LSApplicationQueriesSchemes:0 string mailto" "$PLIST"
+
+      - name: Build unsigned Release .app
+        run: |
+          set -euo pipefail
+          DERIVED="$RUNNER_TEMP/DerivedData"
+          if [ -d "ios/App/App.xcworkspace" ]; then
+            xcodebuild \
+              -workspace ios/App/App.xcworkspace \
+              -scheme App \
+              -configuration Release \
+              -sdk iphoneos \
+              -derivedDataPath "$DERIVED" \
+              MARKETING_VERSION="$APP_VER" \
+              CURRENT_PROJECT_VERSION="$APP_CODE" \
+              CODE_SIGNING_ALLOWED=NO \
+              CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGN_IDENTITY="" \
+              build
+          else
+            xcodebuild \
+              -project ios/App/App.xcodeproj \
+              -scheme App \
+              -configuration Release \
+              -sdk iphoneos \
+              -derivedDataPath "$DERIVED" \
+              MARKETING_VERSION="$APP_VER" \
+              CURRENT_PROJECT_VERSION="$APP_CODE" \
+              CODE_SIGNING_ALLOWED=NO \
+              CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGN_IDENTITY="" \
+              build
+          fi
+
+      - name: Package IPA
+        run: |
+          set -euo pipefail
+          APP_PATH="$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos/App.app"
+          test -d "$APP_PATH"
+          mkdir -p "$RUNNER_TEMP/ipa_stage/Payload"
+          cp -R "$APP_PATH" "$RUNNER_TEMP/ipa_stage/Payload/App.app"
+          IPA_NAME="couple-timetable-v${APP_VER}-ios-unsigned.ipa"
+          (cd "$RUNNER_TEMP/ipa_stage" && zip -qry "$RUNNER_TEMP/$IPA_NAME" Payload)
+          echo "IPA_PATH=$RUNNER_TEMP/$IPA_NAME" >> "$GITHUB_ENV"
+          ls -lh "$RUNNER_TEMP/$IPA_NAME"
+
+      - name: Upload iOS IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: couple-timetable-ios-ipa
+          path: ${{ env.IPA_PATH }}
+          retention-days: 30
