@@ -47,6 +47,8 @@ export interface AppState {
     anniversary: string | null
     milestones: Milestone[]
     pinnedMilestoneId: string
+    mergedMeColor: string
+    mergedTaColor: string
   }
 }
 
@@ -106,6 +108,8 @@ export const state = reactive<AppState>({
     anniversary: null,
     milestones: defaultMilestones(),
     pinnedMilestoneId: 'together',
+    mergedMeColor: '',
+    mergedTaColor: '',
   },
 })
 
@@ -702,6 +706,13 @@ export function cyclePinnedMilestone() {
 export const anniversary = computed<string | null>(() => milestones.value.find((m) => m.id === 'together')?.date || null)
 
 export function savePrefs() {
+  emit()
+}
+
+export function setMergedSideColor(side: 'me' | 'ta', color: string) {
+  const clean = color.trim()
+  if (side === 'me') state.prefs.mergedMeColor = clean
+  else state.prefs.mergedTaColor = clean
   emit()
 }
 

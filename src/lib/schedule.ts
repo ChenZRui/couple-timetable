@@ -221,3 +221,17 @@ export function colorFor(name: string): string {
   for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0
   return COURSE_COLORS[h % COURSE_COLORS.length]
 }
+
+export function resolveWeekBlockColor(params: {
+  mode: 'me' | 'ta' | 'both'
+  side: 'me' | 'ta'
+  courseColor?: string
+  mergedMeColor?: string
+  mergedTaColor?: string
+}): string {
+  if (params.mode === 'both') {
+    if (params.side === 'me') return params.mergedMeColor?.trim() || 'var(--c1)'
+    return params.mergedTaColor?.trim() || 'var(--partner)'
+  }
+  return params.courseColor || 'var(--c1)'
+}

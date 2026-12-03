@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   commonFree, describeWeeks, nowStatus, parseWeeksBits, parseWeeksText,
-  termStartFromCurrentWeek, weekOf, NUIST_DEFAULT_PERIODS,
+  resolveWeekBlockColor, termStartFromCurrentWeek, weekOf, NUIST_DEFAULT_PERIODS,
 } from '../src/lib/schedule'
 import { INJECT_SCRIPT, parseEmapPeriods, parseEmapRows, parseTimePlaceText } from '../src/lib/nuist'
 import { buildInjectScript, parseAdapterPayload, parseAnyPastedJson, parseQzOrGenericRows, parseZfRows } from '../src/lib/adapters'
@@ -170,5 +170,27 @@ describe('iOS 首次打开免费签名须知公告', () => {
     expect(shouldShowIosSigningNotice('ios', true)).toBe(false)
     expect(shouldShowIosSigningNotice('android', false)).toBe(false)
     expect(shouldShowIosSigningNotice('web', false)).toBe(false)
+  })
+})
+
+describe('合并课表双人配色', () => {
+  it('合并模式下两人各自使用专属配色并支持自定义，单人模式仍显示各课程颜色', () => {
+    // 默认回退主题双色
+    expect(resolveWeekBlockColor({ mode: 'both', side: 'me', courseColor: '#111111' })).toBe('var(--c1)')
+    expect(resolveWeekBlockColor({ mode: 'both', side: 'ta', courseColor: '#222222' })).toBe('var(--partner)')
+    // 自定义合并双色后立即生效于合并视图
+    expect(resolveWeekBlockColor({
+      mode: 'both', side: 'me', courseColor: '#111111', mergedMeColor: '#ff7a7a', mergedTaColor: '#5fd3c4',
+    })).toBe('#ff7a7a')
+    expect(resolveWeekBlockColor({
+      mode: 'both', side: 'ta', courseColor: '#222222', mergedMeColor: '#ff7a7a', mergedTaColor: '#5fd3c4',
+    })).toBe('#5fd3c4')
+    // 各自课表仍展示每门课程自身颜色
+    expect(resolveWeekBlockColor({
+      mode: 'me', side: 'me', courseColor: '#111111', mergedMeColor: '#ff7a7a',
+    })).toBe('#111111')
+    expect(resolveWeekBlockColor({
+      mode: 'ta', side: 'ta', courseColor: '#222222', mergedTaColor: '#5fd3c4',
+    })).toBe('#222222')
   })
 })
