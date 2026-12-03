@@ -196,8 +196,8 @@ describe('合并课表双人配色', () => {
 })
 
 describe('底部课表动态日历图标', () => {
-  it('按当天日期格式化月和日', () => {
-    expect(formatTabCalendarDate(new Date(2026, 11, 3))).toEqual({ monthLabel: '12月', dayLabel: '3' })
-    expect(formatTabCalendarDate(new Date(2026, 0, 15))).toEqual({ monthLabel: '1月', dayLabel: '15' })
+  it('按当天日期格式化英文月份缩写和日', () => {
+    expect(formatTabCalendarDate(new Date(2026, 11, 3))).toEqual({ monthLabel: 'Dec', dayLabel: '3' })
+    expect(formatTabCalendarDate(new Date(2026, 0, 15))).toEqual({ monthLabel: 'Jan', dayLabel: '15' })
   })
 })

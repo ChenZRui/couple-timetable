@@ -222,9 +222,11 @@ export function colorFor(name: string): string {
   return COURSE_COLORS[h % COURSE_COLORS.length]
 }
 
+const EN_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const
+
 export function formatTabCalendarDate(now: Date = new Date()): { monthLabel: string; dayLabel: string } {
   return {
-    monthLabel: `${now.getMonth() + 1}月`,
+    monthLabel: EN_MONTHS[now.getMonth()] ?? 'Jan',
     dayLabel: `${now.getDate()}`,
   }
 }

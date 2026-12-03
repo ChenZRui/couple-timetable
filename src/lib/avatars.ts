@@ -60,3 +60,30 @@ export async function cropAvatarFile(file: File): Promise<string> {
   ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size)
   return canvas.toDataURL('image/jpeg', 0.82)
 }
+
+/** 将用户选择的课表背景图按比例压缩至最长边 1080px 的 JPEG DataURL */
+export async function compressTimetableBg(file: File): Promise<string> {
+  const rawUrl = await new Promise<string>((resolve, reject) => {
+    const r = new FileReader()
+    r.onload = () => resolve(String(r.result))
+    r.onerror = () => reject(new Error('读取图片失败'))
+    r.readAsDataURL(file)
+  })
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const el = new Image()
+    el.onload = () => resolve(el)
+    el.onerror = () => reject(new Error('图片格式不支持'))
+    el.src = rawUrl
+  })
+  const maxEdge = 1080
+  const scale = Math.min(1, maxEdge / Math.max(img.width, img.height))
+  const w = Math.max(1, Math.round(img.width * scale))
+  const h = Math.max(1, Math.round(img.height * scale))
+  const canvas = document.createElement('canvas')
+  canvas.width = w
+  canvas.height = h
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('浏览器不支持图片处理')
+  ctx.drawImage(img, 0, 0, w, h)
+  return canvas.toDataURL('image/jpeg', 0.78)
+}

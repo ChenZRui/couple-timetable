@@ -1,4 +1,4 @@
-import { reactive, computed } from 'vue'
+import { reactive, computed, ref } from 'vue'
 import { createClient, type SupabaseClient, type RealtimeChannel } from '@supabase/supabase-js'
 import type { Course, Couple, Milestone, Period, Profile, ScheduleSettings } from './lib/types'
 import type { SchoolConfig } from './lib/adapters'
@@ -12,6 +12,7 @@ import { demoCourses, demoPartnerCourses } from './lib/demo'
 
 const CACHE_KEY = 'ct.cache.v1'
 const CONFIG_KEY = 'ct.supabase'
+const TIMETABLE_BG_KEY = 'ct.week.bg.v1'
 
 export type { ReleaseUpdate }
 
@@ -49,6 +50,7 @@ export interface AppState {
     pinnedMilestoneId: string
     mergedMeColor: string
     mergedTaColor: string
+    timetableBgOpacity: number
   }
 }
 
@@ -110,6 +112,7 @@ export const state = reactive<AppState>({
     pinnedMilestoneId: 'together',
     mergedMeColor: '',
     mergedTaColor: '',
+    timetableBgOpacity: 0.34,
   },
 })
 
@@ -713,6 +716,33 @@ export function setMergedSideColor(side: 'me' | 'ta', color: string) {
   const clean = color.trim()
   if (side === 'me') state.prefs.mergedMeColor = clean
   else state.prefs.mergedTaColor = clean
+  emit()
+}
+
+function readTimetableBg(): string {
+  try {
+    return localStorage.getItem(TIMETABLE_BG_KEY) || ''
+  } catch {
+    return ''
+  }
+}
+
+export const timetableBg = ref<string>(readTimetableBg())
+
+export function setTimetableBg(dataUrl: string) {
+  const clean = dataUrl.trim()
+  timetableBg.value = clean
+  try {
+    if (clean) localStorage.setItem(TIMETABLE_BG_KEY, clean)
+    else localStorage.removeItem(TIMETABLE_BG_KEY)
+  } catch {
+    throw new Error('图片体积过大，请换一张小一点的图片')
+  }
+}
+
+export function setTimetableBgOpacity(val: number) {
+  const clamped = Math.min(0.72, Math.max(0.12, Number(val) || 0.34))
+  state.prefs.timetableBgOpacity = Number(clamped.toFixed(2))
   emit()
 }
 
