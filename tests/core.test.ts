@@ -10,6 +10,7 @@ import { buildWidgetSnapshot } from '../src/lib/widget'
 import { FEEDBACK_EMAIL, formatFeedbackMail } from '../src/lib/feedback'
 import { SNOOZE_DURATION_MS, shouldShowUpdateModal } from '../src/lib/updater'
 import { shouldShowIosSigningNotice } from '../src/lib/iosNotice'
+import { normalizeOcrResult } from '../src/lib/ocr'
 import type { Course } from '../src/lib/types'
 
 describe('周次解析', () => {
@@ -213,5 +214,77 @@ describe('透明自适应课程配色', () => {
     expect(noBg.color).toBe('#2e1f1b')
     const mergedTa = resolveAdaptiveTransparentStyle({ hasBg: false, merged: true, side: 'ta' })
     expect(mergedTa.borderLeft).toContain('var(--partner)')
+  })
+})
+
+describe('AI 拍照/截图识课表结果标准化', () => {
+  it('正确解析单双周/分段周、清洗教室前缀、合并重复记录并提取有效作息', () => {
+    const res = normalizeOcrResult({
+      term: '2026-2027学年第一学期',
+      courses: [
+        {
+          name: '高等数学A',
+          teacher: '教师：李教授',
+          room: '@明德楼A201',
+          weekday: 1,
+          start: 2,
+          end: 1,
+          weeksText: '1-15单周',
+          weeks: [],
+        },
+        {
+          name: '高等数学A',
+          teacher: '李教授',
+          room: '明德楼A201',
+          weekday: 1,
+          start: 1,
+          end: 2,
+          weeksText: '2-16双周',
+          weeks: [],
+        },
+        {
+          name: '大学物理实验',
+          teacher: '未知',
+          room: '无',
+          weekday: 4,
+          start: 5,
+          end: 6,
+          weeksText: '',
+          weeks: [3, 5, 7, 9],
+        },
+      ],
+      periods: [
+        { section: 1, start: '8:00', end: '08:45' },
+        { section: 2, start: '08:55', end: '09:40' },
+        { section: 3, start: '10:00', end: '10:45' },
+        { section: 4, start: '10:55', end: '11:40' },
+      ],
+    })
+    expect(res.term).toBe('2026-2027学年第一学期')
+    expect(res.courses).toHaveLength(2)
+    expect(res.courses[0]).toMatchObject({
+      name: '高等数学A',
+      teacher: '李教授',
+      room: '明德楼A201',
+      weekday: 1,
+      start: 1,
+      end: 2,
+      weeks: Array.from({ length: 16 }, (_, i) => i + 1),
+    })
+    expect(res.courses[1]).toMatchObject({
+      name: '大学物理实验',
+      teacher: '',
+      room: '',
+      weekday: 4,
+      start: 5,
+      end: 6,
+      weeks: [3, 5, 7, 9],
+    })
+    expect(res.periods).toEqual([
+      { start: '08:00', end: '08:45' },
+      { start: '08:55', end: '09:40' },
+      { start: '10:00', end: '10:45' },
+      { start: '10:55', end: '11:40' },
+    ])
   })
 })

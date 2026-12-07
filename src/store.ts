@@ -7,6 +7,8 @@ import { APP_VERSION, APP_VERSION_CODE } from './lib/version'
 import { type ReleaseUpdate, readUpdateSnooze, shouldShowUpdateModal, writeUpdateSnooze } from './lib/updater'
 import { Capacitor } from '@capacitor/core'
 import { FEEDBACK_EMAIL, formatFeedbackMail, type FeedbackCategory } from './lib/feedback'
+import { normalizeOcrResult, type NormalizedOcrTimetable } from './lib/ocr'
+import { mergeCourses } from './lib/nuist'
 import { NUIST_DEFAULT_PERIODS, colorFor, termStartFromCurrentWeek, uid } from './lib/schedule'
 import { demoCourses, demoPartnerCourses } from './lib/demo'
 
@@ -818,4 +820,85 @@ export async function submitFeedback(params: {
   }
 
   return { savedToCloud, emailedByCloud, ...mail }
+}
+
+export async function appendMyCourses(extra: Course[]): Promise<void> {
+  const merged = mergeCourses([...state.myCourses, ...extra])
+  await replaceMyCourses(merged)
+}
+
+export async function recognizeTimetableImage(params: {
+  base64: string
+  mimeType?: string
+  hint?: string
+  customApiKey?: string
+}): Promise<NormalizedOcrTimetable & { model?: string; remainingQuota?: number | null }> {
+  const cfg = getCloudConfig()
+  if (!sb && !cfg) {
+    throw new Error('未检测到云端服务配置，无法调用智能识图')
+  }
+
+  const body = {
+    image: params.base64,
+    mimeType: params.mimeType || 'image/jpeg',
+    hint: params.hint || '',
+    customApiKey: params.customApiKey || '',
+  }
+
+  let payload: {
+    ok?: boolean
+    error?: string
+    model?: string
+    remainingQuota?: number | null
+    data?: unknown
+  } | null = null
+
+  if (sb) {
+    const { data, error } = await sb.functions.invoke('ocr-timetable', { body })
+    if (error) {
+      // 尝试读取 Edge Function 返回的 JSON 错误体
+      let detail = error.message || '调用云端识图失败'
+      try {
+        const ctx = (error as { context?: Response }).context
+        if (ctx && typeof ctx.json === 'function') {
+          const errJson = await ctx.json()
+          if (errJson?.error) detail = String(errJson.error)
+        }
+      } catch {
+        /* ignore */
+      }
+      if (/failed to fetch|networkerror|load failed/i.test(detail)) {
+        detail = '网络连接异常，请检查网络或切换流量后重试'
+      }
+      throw new Error(detail)
+    }
+    payload = data as typeof payload
+  } else if (cfg) {
+    const r = await fetch(`${cfg.url}/functions/v1/ocr-timetable`, {
+      method: 'POST',
+      headers: {
+        apikey: cfg.key,
+        Authorization: `Bearer ${cfg.key}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    })
+    payload = await r.json().catch(() => null)
+    if (!r.ok && payload?.error) throw new Error(payload.error)
+  }
+
+  if (!payload?.ok || !payload.data) {
+    throw new Error(payload?.error || '未能从图片中识别出课程信息')
+  }
+
+  const normalized = normalizeOcrResult(payload.data)
+  if (!normalized.courses.length) {
+    throw new Error('图片里没有识别到有效课程，请确保截图包含清晰的星期与节次表头')
+  }
+
+  return {
+    ...normalized,
+    model: payload.model,
+    remainingQuota: payload.remainingQuota,
+  }
 }
